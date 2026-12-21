@@ -1,0 +1,29 @@
+[Unit]
+Description=WG-Watch Monitor Daemon API
+After=network-online.target wg-quick@****CHANGE_ME!***.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+EnvironmentFile=/opt/wg-watch/conf/wg-watch-daemon.env
+ExecStart=/opt/wg-watch/bin/wg-watch-daemon
+Restart=on-failure
+RestartSec=10
+RestartPreventExitStatus=78
+KillMode=mixed
+TimeoutStopSec=30
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=wg-watch-daemon
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadOnlyPaths=/etc/wireguard/clients /opt/wg-watch/conf/wg-watch-daemon.env /opt/wg-watch/conf/policy.conf
+ReadWritePaths=/opt/wg-watch/logs /opt/wg-watch/pids /opt/wg-watch/data
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target
