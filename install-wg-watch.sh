@@ -1,40 +1,72 @@
 #!/usr/bin/env bash
-# Файл: install.sh
-# Установка, удаление, восстановление и проверка wg-watch (Debian 12/13, Ubuntu 22.04+).
-# Запуск от root: bash install-wg-watch.sh [install|remove|restore|status] или ./install-wg-watch.sh
+# =============================================================
+#  install.sh — установка wg-watch (Debian 12/13, Ubuntu 22.04+)
+#  Что делает: установка, удаление, восстановление, проверка статуса.
+#  Запуск: "bash install.sh" (меню), владелец "root".
+#  Без меню: "bash install.sh install|remove|restore|status".
+# =============================================================
+
 set -Eeuo pipefail
 umask 022
 trap 'echo "" >&2; echo "ОШИБКА: не удалось выполнить шаг на строке ${LINENO}: ${BASH_COMMAND}" >&2; exit 1' ERR
 
+# ---------- Настройки ----------
 REPO=https://github.com/solovyov-m1chail/wg-watch.git
 APP=/opt/wg-watch
 GO_VER=1.27.5
 GO_MIN=1.26.0
-STATE=/var/lib/wg-watch-installer   # что именно поставил этот скрипт
+# Здесь записано, что именно поставил этот скрипт.
+STATE=$APP/.install
+# Все временные файлы лежат в одной папке, она удаляется при любом завершении.
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
 UNITS="wg-watch-daemon wg-watch-manager wg-watch-web"
 SITE=/etc/nginx/sites-available/wg-watch
-# заняты самим wg-watch: веб (6060), демон (18082), менеджер (18083)
+# Порты самого wg-watch: веб (6060), демон (18082), менеджер (18083).
 RESERVED_PORTS="6060 18082 18083"
 
+# ---------- Вспомогательные функции ----------
 die() { echo "ОШИБКА: $*" >&2; exit 1; }
-ask() { # ask ПЕРЕМЕННАЯ "вопрос" "по умолчанию" 'regex'
-  local v
+# Вопрос с проверкой ответа: ask ПЕРЕМЕННАЯ "вопрос" 'regex'.
+# Значений по умолчанию нет, ответ нужно ввести.
+# Если перед ним вызвана hint, вопрос получает номер и пример в рамке.
+HINT=()
+QNUM=0
+LAST_Q=
+ask() {
+  local v label="" prompt
+  [[ $3 != '^[YyNn]$' ]] || label=" [y/n]"
+  prompt="$2$label: "
+  [[ $2 != "$LAST_Q" ]] || HINT=()
+  if [[ ${#HINT[@]} -gt 0 ]]; then
+    QNUM=$((QNUM + 1))
+    LAST_Q=$2
+    echo
+    echo "$QNUM) $2"
+    echo "Пример:"
+    echo "=========================================="
+    printf '%s\n' "${HINT[@]}"
+    echo "=========================================="
+    HINT=()
+  fi
+  # При повторе того же вопроса показываем только строку ответа.
+  [[ $2 != "$LAST_Q" ]] || prompt="Ответ$label: "
   while true; do
-    read -r -p "$2 [$3]: " v
-    v=${v:-$3}
-    [[ $v =~ $4 ]] && break
-    echo "Неверный формат, попробуйте ещё раз."
+    read -r -p "$prompt" v
+    [[ $v =~ $3 ]] && break
+    echo "Неверный ответ, попробуйте ещё раз."
   done
   printf -v "$1" '%s' "$v"
 }
-set_kv() { # set_kv файл КЛЮЧ значение
+# Замена значения в конфиге: set_kv файл КЛЮЧ значение.
+set_kv() {
   local val
   val=$(printf '%s' "$3" | sed 's/[&|\\]/\\&/g')
   grep -q "^$2=" "$1" || die "в $1 нет ключа $2"
   sed -i "s|^$2=.*|$2=$val|" "$1"
 }
 
-yesno() { local a; ask a "$1 (y/n)" "$2" '^[YyNn]$'; [[ $a == [Yy] ]]; }
+yesno() { local a; ask a "$1" '^[YyNn]$'; [[ $a == [Yy] ]]; }
 port_busy() { local o; o=$(ss -H -ltnp "sport = :$1" 2>/dev/null); [[ -n $o && $o != *nginx* ]]; }
 reserved() { [[ " $RESERVED_PORTS " == *" $1 "* ]]; }
 valid_port() {
@@ -48,14 +80,15 @@ check_os() {
   case "$id:$ver" in
     debian:12|debian:13|ubuntu:22.04|ubuntu:24.04|ubuntu:26.04) ;;
     *) echo "Система $id $ver не входит в список поддерживаемых."
-       yesno "Продолжить на свой риск" n || exit 0 ;;
+       yesno "Продолжить на свой риск" || exit 0 ;;
   esac
 }
 remember() { echo "$1=$2" >> "$STATE/state"; }
 recall() { [[ -f $STATE/state ]] && sed -n "s/^$1=//p" "$STATE/state" | tail -n1; return 0; }
 pkg_list() { dpkg-query -W -f='${db:Status-Abbrev} ${binary:Package}\n' 2>/dev/null | awk '$1=="ii"{print $2}' | sort; }
 
-# none | partial | installed
+# ---------- Статус ----------
+# Возвращает: none, partial или installed.
 detect() {
   local u
   if [[ ! -e $STATE/state && ! -e $APP/conf/wg-watch-daemon.env && ! -e /etc/systemd/system/wg-watch-daemon.service ]]; then
@@ -67,33 +100,28 @@ detect() {
 }
 
 show_status() {
-  local st u
-  st=$(detect)
-  case $st in
+  case $(detect) in
     none) echo "wg-watch не установлен." ;;
     partial) echo "wg-watch установлен не полностью. Выберите «Восстановить» или удалите и установите заново." ;;
-    installed)
-      echo "wg-watch установлен."
-      for u in $UNITS; do
-        printf '  %-18s %s\n' "$u" "$(systemctl is-active "$u" 2>/dev/null || true)"
-      done ;;
+    installed) echo "wg-watch установлен." ;;
   esac
 }
 
+# ---------- Удаление ----------
 do_remove() {
   [[ $(detect) != none ]] || { echo "Удалять нечего: wg-watch не установлен."; return 0; }
-  local iface new_wg drop_wg=0 u p others keep
+  local iface new_wg drop_wg=0 u p others extra done_pkgs="не удалялись" done_go="не удалялся" done_wg="не менялся"
   local -a pkgs=()
   iface=$(recall IFACE); new_wg=$(recall NEW_WG)
 
-  echo "Будут удалены сервисы, $APP (с настройками и логами) и сайт nginx для wg-watch."
+  echo "Будут удалены сервисы, $APP (с настройками и логами) и сайт nginx для wg-watch,"
+  echo "а также всё, что поставил этот скрипт: пакеты с зависимостями и Go."
   [[ -f $STATE/state ]] || echo "Записи об установке нет: пакеты, WireGuard и Go не трогаю."
-  yesno "Вы хотите удалить wg-watch?" n || return 0
-
   if [[ $new_wg == 1 && -n $iface ]]; then
-    echo "Интерфейс $iface создан этим скриптом. Если удалить его, все VPN-клиенты отключатся."
-    yesno "Удалить интерфейс $iface и его клиентов" n && drop_wg=1
+    drop_wg=1
+    echo "Интерфейс $iface и все его клиенты тоже будут удалены, VPN отключится."
   fi
+  yesno "Вы хотите удалить wg-watch?" || return 0
 
   for u in $UNITS; do
     systemctl disable --now "$u" 2>/dev/null || true
@@ -112,48 +140,62 @@ do_remove() {
   if [[ $drop_wg -eq 1 ]]; then
     systemctl disable --now "wg-quick@$iface" 2>/dev/null || true
     rm -rf "/etc/wireguard/$iface.conf" /etc/wireguard/clients /etc/wireguard/wg-watch-server.pub
-    rm -f /etc/sysctl.d/99-wg-watch.conf /etc/sysctl.d/99-wireguard.conf   # ip_forward вернётся после перезагрузки
+    # Значение ip_forward вернётся после перезагрузки.
+    rm -f /etc/sysctl.d/99-wg-watch.conf /etc/sysctl.d/99-wireguard.conf
   fi
 
-  rm -rf "$APP"
   if [[ $(recall USER_CREATED) == 1 ]]; then userdel wg-watch 2>/dev/null || true; fi
-  if [[ $(recall GO_INSTALLED) == 1 ]] && yesno "Удалить Go, поставленный скриптом" y; then
+  if [[ $(recall GO_INSTALLED) == 1 ]]; then
     rm -rf /usr/local/go /etc/profile.d/go.sh
+    done_go="удалён"
   fi
 
-  # Пакеты: только те, которых не было до установки
+  # Удаляем только те пакеты, которых не было до установки.
   if [[ -s $STATE/packages ]]; then
     others=$(find /etc/nginx/sites-enabled -mindepth 1 ! -name default 2>/dev/null || true)
     while read -r p; do
-      keep=0
       case $p in
-        sudo|iproute2|procps|python3|python3-minimal) keep=1 ;;
-        wireguard*|iptables|libip*|libxtables*|nftables|libnftnl*) [[ $drop_wg -eq 1 ]] || keep=1 ;;
-        nginx*|libnginx*) [[ -z $others ]] || keep=1 ;;
+        # Без sudo можно потерять права администратора.
+        sudo) ;;
+        nginx*|libnginx*) [[ -n $others ]] || pkgs+=("$p") ;;
+        *) pkgs+=("$p") ;;
       esac
-      [[ $keep -eq 1 ]] || pkgs+=("$p")
     done < "$STATE/packages"
     if [[ ${#pkgs[@]} -gt 0 ]]; then
-      echo "Пробный прогон удаления пакетов (строки Purg и Remv будут удалены):"
-      apt-get -s purge "${pkgs[@]}" | grep -E '^(Purg|Remv)' || true
-      echo "Если там есть что-то нужное вам, отвечайте n."
-      if yesno "Удалить эти пакеты" n; then apt-get purge -y "${pkgs[@]}"; fi
+      # Что apt удалил бы сверх списка скрипта.
+      extra=$(apt-get -s purge "${pkgs[@]}" | awk '$1=="Purg"||$1=="Remv"{print $2}' |
+        grep -vxF -f <(printf '%s\n' "${pkgs[@]}" | sed 'p; s/:.*//') || true)
+      if [[ -n $extra ]]; then
+        echo "Вместе с пакетами wg-watch будут удалены и эти, скрипт их не ставил:"
+        echo "$extra"
+      fi
+      if [[ -z $extra ]] || yesno "Всё равно удалить пакеты"; then
+        DEBIAN_FRONTEND=noninteractive apt-get purge -y "${pkgs[@]}"
+        done_pkgs="удалено ${#pkgs[@]}"
+      fi
     fi
   fi
 
-  rm -rf "$STATE"
-  echo "wg-watch удалён."
+  rm -rf "$APP"
+  [[ $drop_wg -eq 0 ]] || done_wg="интерфейс $iface удалён"
+  echo
+  banner "Удаление завершено"
+  echo "Сервисы и сайт nginx: удалены"
+  echo "Папка $APP: удалена"
+  echo "Пакеты: $done_pkgs"
+  echo "Go: $done_go"
+  echo "WireGuard: $done_wg"
 }
 
 step() { echo "-> $*"; }
 
 banner() {
   echo "=========================================="
-  echo "  $1"
+  echo "$1"
   echo "=========================================="
 }
 
-# Подтверждение как в build.sh: по умолчанию продолжать.
+# Подтверждение, по умолчанию — продолжать.
 confirm() {
   local answer
   read -r -p "$1 (Y/n) " answer
@@ -169,14 +211,13 @@ ensure_packages() {
   local -a want=(git curl sudo openssl ca-certificates python3 python3-venv wireguard-tools iptables iproute2 procps)
   [[ ${NGINX:-0} -eq 0 ]] || want+=(nginx)
   [[ ${REDIS:-0} -eq 0 ]] || want+=(redis-server)
-  before=$(mktemp)
+  before=$TMP/packages-before
   pkg_list > "$before"
   apt-get update
   apt-get install -y "${want[@]}" || rc=$?
-  # записываем новые пакеты вместе с зависимостями, даже если apt упал
+  # Записываем новые пакеты вместе с зависимостями, даже если apt упал.
   touch "$STATE/packages"
   sort -u -o "$STATE/packages" "$STATE/packages" <(comm -13 "$before" <(pkg_list))
-  rm -f "$before"
   [[ $rc -eq 0 ]] || die "apt не смог поставить пакеты"
   [[ ${REDIS:-0} -eq 0 ]] || systemctl enable --now redis-server
 }
@@ -189,12 +230,13 @@ ensure_go() {
     arch=$(dpkg --print-architecture)
     [[ $arch == amd64 || $arch == arm64 ]] || die "поставьте Go >= $GO_MIN вручную (архитектура $arch)"
     tgz=go$GO_VER.linux-$arch.tar.gz
-    tmpgo=$(mktemp -d)
+    tmpgo=$TMP/go-download; mkdir -p "$tmpgo"
     curl -fL -o "$tmpgo/$tgz" "https://go.dev/dl/$tgz"
     sum=$(curl -fsSL "https://dl.google.com/go/$tgz.sha256")
     echo "$sum  $tmpgo/$tgz" | sha256sum -c -
     rm -rf /usr/local/go
     tar -C /usr/local -xzf "$tmpgo/$tgz"
+    echo "Удаляю скачанный архив Go: $tmpgo"
     rm -rf "$tmpgo"
     echo 'export PATH=$PATH:/usr/local/go/bin' > /etc/profile.d/go.sh
     remember GO_INSTALLED 1
@@ -203,11 +245,17 @@ ensure_go() {
 
 deploy_files() {
   local src
-  src=$(mktemp -d)
-  git clone --depth 1 "$REPO" "$src"
+  src=$TMP/src; rm -rf "$src"
+  echo "Репозиторий: $REPO"
+  echo "Временная папка: $src"
+  git clone --progress --depth 1 "$REPO" "$src"
+  echo "Репозиторий скачан."
   mkdir -p "$APP"
   cp -a "$src/wg-watch/." "$APP/"
+  echo "Файлы скопированы в $APP"
+  echo "Удаляю скачанную копию: $src"
   rm -rf "$src"
+  echo "Удалено."
   chmod +x "$APP"/scripts/*.sh
 
   if ! id wg-watch >/dev/null 2>&1; then
@@ -222,11 +270,12 @@ deploy_files() {
 
 build_all() {
   local c
-  local gotmp; gotmp=$(mktemp -d)
+  local gotmp=$TMP/gobuild
   export GOPATH=$gotmp/path GOCACHE=$gotmp/cache GOFLAGS=-modcacherw
   for c in daemon manager; do
     (cd "$APP/src/$c" && echo y | bash build.sh)
   done
+  echo "Удаляю временные файлы сборки: $gotmp"
   rm -rf "$gotmp"
   unset GOPATH GOCACHE GOFLAGS
   python3 -m venv "$APP/venv"
@@ -245,16 +294,15 @@ install_units() {
 }
 
 health_check() {
-  local url out n failed=0
+  local url n failed=0
   for url in 18082/healthz 18083/healthz 6060/check; do
-    out=
-    # сервису нужно несколько секунд на запуск, поэтому ждём молча до 30 попыток
+    # Сервису нужно несколько секунд на запуск, поэтому ждём молча до 30 попыток.
     for ((n = 0; n < 30; n++)); do
-      out=$(curl -fs --max-time 3 "http://127.0.0.1:$url") && break
+      curl -fs --max-time 3 "http://127.0.0.1:$url" >/dev/null && break
       sleep 1
     done
     if ((n < 30)); then
-      echo "$out  <- $url OK"
+      echo "[OK] $url отвечает"
     else
       echo "НЕ ОТВЕЧАЕТ: $url"; failed=1
     fi
@@ -262,6 +310,7 @@ health_check() {
   [[ $failed -eq 0 ]] || die "смотрите journalctl -u 'wg-watch-*' и $APP/logs/"
 }
 
+# ---------- Восстановление ----------
 do_restore() {
   [[ $(detect) != none ]] || die "wg-watch не установлен, выберите «Установить»"
   local f iface
@@ -282,27 +331,38 @@ do_restore() {
   step "1. Проверка пакетов..."
   ensure_packages
   systemctl enable --now "wg-quick@$iface"
-  step "2. Скачивание и сборка..."
+  step "2. Скачивание репозитория..."
   for f in $UNITS; do systemctl stop "$f" 2>/dev/null || true; done
-  ensure_go
   deploy_files
   rm -rf "$APP/venv"
+  step "3. Сборка..."
+  ensure_go
   build_all
-  step "3. Запуск сервисов..."
+  step "4. Запуск сервисов..."
   install_units "$iface"
   health_check
   if [[ $NGINX -eq 1 ]]; then
-    step "4. Восстановление сайта nginx..."
+    step "5. Восстановление сайта nginx..."
     [[ -f $SITE ]] || cp "$STATE/nginx.conf" "$SITE"
     ln -sfn "$SITE" /etc/nginx/sites-enabled/wg-watch
     nginx -t
     systemctl enable --now nginx
     systemctl reload nginx
   fi
-  echo "Готово! wg-watch восстановлен."
+  echo
+  banner "Восстановление завершено"
+  echo "Что сделано:"
+  echo "Программа скачана и собрана заново в $APP"
+  echo "Сервисы: перезапущены и отвечают"
+  [[ $NGINX -eq 0 ]] || echo "Сайт nginx: проверен и включён"
+  echo "Настройки, клиенты и данные: сохранены"
 }
 
-# Проверка перед установкой: на сервере ещё ничего не меняется.
+# Пример для следующего вопроса, каждая строка отдельным аргументом.
+hint() { HINT=("$@"); }
+
+# ---------- Проверка перед установкой ----------
+# На сервере ещё ничего не меняется.
 preflight() {
   local p owner failed=0 free host
   echo
@@ -310,7 +370,7 @@ preflight() {
   for p in $RESERVED_PORTS; do
     owner=$(ss -H -ltnp "sport = :$p")
     if [[ -z $owner ]]; then
-      echo "[OK]     порт $p/tcp свободен"
+      echo "[OK] порт $p/tcp свободен"
     else
       echo "[ОШИБКА] порт $p/tcp занят: $owner"; failed=1
     fi
@@ -319,33 +379,33 @@ preflight() {
     if port_busy "$WEB_PORT"; then
       echo "[ОШИБКА] порт дашборда $WEB_PORT/tcp занят"; failed=1
     else
-      echo "[OK]     порт дашборда $WEB_PORT/tcp доступен"
+      echo "[OK] порт дашборда $WEB_PORT/tcp доступен"
     fi
   fi
   if [[ $NEW_WG -eq 1 ]]; then
     if [[ -n $(ss -H -lun "sport = :$PORT_WG") ]]; then
       echo "[ОШИБКА] порт WireGuard $PORT_WG/udp занят"; failed=1
     else
-      echo "[OK]     порт WireGuard $PORT_WG/udp свободен"
+      echo "[OK] порт WireGuard $PORT_WG/udp свободен"
     fi
   fi
   if [[ $REDIS -eq 1 ]]; then
     owner=$(ss -H -ltnp "sport = :6379")
     if [[ -z $owner || $owner == *redis* ]]; then
-      echo "[OK]     порт Redis 6379/tcp доступен"
+      echo "[OK] порт Redis 6379/tcp доступен"
     else
       echo "[ОШИБКА] порт Redis 6379/tcp занят: $owner"; failed=1
     fi
   fi
   free=$(df -Pm /opt | awk 'NR==2{print $4}')
   if (( free >= 2048 )); then
-    echo "[OK]     свободно на диске: $free МБ"
+    echo "[OK] свободно на диске: $free МБ"
   else
     echo "[ОШИБКА] мало места на диске: $free МБ, нужно от 2048"; failed=1
   fi
   for host in github.com go.dev pypi.org; do
     if getent hosts "$host" >/dev/null; then
-      echo "[OK]     адрес $host определяется"
+      echo "[OK] адрес $host определяется"
     else
       echo "[ОШИБКА] не определяется $host, проверьте сеть и DNS"; failed=1
     fi
@@ -355,9 +415,12 @@ preflight() {
   echo "Система готова к установке."
 }
 
+# ---------- Установка ----------
 do_install() {
-# ---------- Вопросы (до них на сервере ничего не меняется) ----------
-ask IFACE "Как назвать туннельный интерфейс WireGuard (или имя уже существующего)" wg0 '^[A-Za-z0-9_-]{1,15}$'
+# ---------- Вопросы ----------
+# Пока идут вопросы, на сервере ничего не меняется.
+hint "Имя VPN-интерфейса на сервере." "wg0, tun0, vpn-home"
+ask IFACE "Как назвать туннельный интерфейс WireGuard (или имя уже существующего)" '^[A-Za-z0-9_-]{1,15}$'
 WGCONF=/etc/wireguard/$IFACE.conf
 WAN=$(ip -4 route show default | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1); exit}}')
 WAN_IP=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="src"){print $(i+1); exit}}')
@@ -371,57 +434,63 @@ if [[ -f $WGCONF ]]; then
   IP=${ADDR%/*}
   PORT_WG=$(awk -F= '/^[[:space:]]*ListenPort/{gsub(/[[:space:]]/,"",$2); print $2; exit}' "$WGCONF")
   PORT_WG=${PORT_WG:-51820}
-  DNS_DEF=$IP
 else
   ip link show "$IFACE" >/dev/null 2>&1 && die "интерфейс $IFACE уже есть, но конфига $WGCONF нет. Выберите другое имя"
   echo "Конфига $WGCONF нет, создам новый интерфейс $IFACE."
   NEW_WG=1
   while true; do
-    ask IP "Адрес сервера внутри туннеля (/24)" 10.10.10.1 '^((25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.){3}(25[0-4]|2[0-4][0-9]|1?[0-9]?[0-9])$'
+    hint "Адрес сервера внутри VPN, клиенты получат соседние." "10.8.8.1 (клиенты: 10.8.8.2, 10.8.8.3 и так далее)"
+    ask IP "Адрес сервера внутри туннеля (/24)" '^((25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.){3}(25[0-4]|2[0-4][0-9]|1?[0-9]?[0-9])$'
     [[ -z $(ip -4 route show "${IP%.*}.0/24") ]] && break
     echo "Подсеть ${IP%.*}.0/24 уже используется на сервере, выберите другую."
   done
   while true; do
-    ask PORT_WG "UDP-порт WireGuard" 51820 '^[0-9]{1,5}$'
+    hint "Порт, по которому подключаются клиенты." "51820 или 43545. Запрещены: 6060, 18082, 18083"
+    ask PORT_WG "UDP-порт WireGuard" '^[0-9]{1,5}$'
     valid_port "$PORT_WG" || continue
     [[ -z $(ss -H -lun "sport = :$PORT_WG") ]] && break
     echo "Порт занят."
   done
-  if yesno "Выпускать клиентов в интернет через этот сервер (NAT)" y; then
+  hint "Клиенты выходят в интернет и домашнюю сеть через этот сервер."
+  if yesno "Выпускать клиентов в интернет через этот сервер (NAT)"; then
     NAT=1
-    ask WAN "Внешний сетевой интерфейс" "$WAN" '^[A-Za-z0-9_.@-]{1,15}$'
+    hint "Сетевая карта сервера с выходом в интернет (список: ip link)." "eth0, ens33, enp0s3" "На этом сервере: ${WAN:-не определена}"
+    ask WAN "Внешний сетевой интерфейс" '^[A-Za-z0-9_.@-]{1,15}$'
   fi
-  DNS_DEF=1.1.1.1
 fi
 PREFIX=${IP%.*}
-ALLOWED_DEF=$PREFIX.0/24; [[ $NAT -eq 0 ]] || ALLOWED_DEF=0.0.0.0/0
 
-ask DOMAIN "Домен или IP, по которому будет открываться дашборд" "$WAN_IP" '^[A-Za-z0-9.-]+$'
-ask ENDPOINT "Внешний адрес VPN для клиентов (host:port; за NAT укажите белый IP)" "$DOMAIN:$PORT_WG" '^[A-Za-z0-9.-]+:[0-9]+$'
-ask DNS "DNS для клиентов" "$DNS_DEF" '^[0-9.,]+$'
-ask ALLOWED "AllowedIPs клиентов (0.0.0.0/0 = весь трафик)" "$ALLOWED_DEF" '^[0-9./,]+$'
+hint "Что вы будете вводить в браузере, без http:// и без порта." "192.168.1.130 или vpn.example.org" "Адрес этого сервера: ${WAN_IP:-не определён}"
+ask DOMAIN "Домен или IP, по которому будет открываться дашборд" '^[A-Za-z0-9.-]+$'
+hint "Куда клиенты подключаются: адрес:порт." "Только из дома: 192.168.1.130:51820" "Из интернета: белый IP или домен, например vpn.example.org:51820" "Для этого сервера: $DOMAIN:$PORT_WG"
+ask ENDPOINT "Внешний адрес VPN для клиентов (host:port; за NAT укажите белый IP)" '^[A-Za-z0-9.-]+:[0-9]+$'
+hint "Какой DNS-сервер пропишется клиентам, несколько через запятую." "1.1.1.1 или 1.1.1.1,8.8.8.8" "DNS на самом сервере VPN, если он там есть: $IP"
+ask DNS "DNS для клиентов" '^[0-9.,]+$'
+hint "Какой трафик клиент отправляет через VPN (через запятую, без пробелов)." "Весь интернет (нужен NAT): 0.0.0.0/0" "Только VPN: ${IP%.*}.0/24" "VPN и домашняя: ${IP%.*}.0/24,192.168.1.0/24"
+ask ALLOWED "AllowedIPs клиентов (0.0.0.0/0 = весь трафик)" '^([0-9]{1,3}(\.[0-9]{1,3}){3}/[0-9]{1,2})(,[0-9]{1,3}(\.[0-9]{1,3}){3}/[0-9]{1,2})*$'
 
 REDIS=0
-if yesno "Установить Redis (необязательно: хранит счётчики попыток входа)" n; then REDIS=1; fi
+hint "Хранит счётчики попыток входа." "Для домашней установки не нужен."
+if yesno "Установить Redis"; then REDIS=1; fi
 
-NGINX=0; WEB_PORT=80; SCHEME=https; ALLOW=
-if yesno "Установить минимальный nginx (HTTP без шифрования)" y; then
+NGINX=0; WEB_PORT=80; SCHEME=https
+hint "Открывает дашборд в браузере по HTTP, без шифрования."
+if yesno "Установить минимальный nginx"; then
   NGINX=1; SCHEME=http
   echo "Внимание: по HTTP пароль и конфиги с приватными ключами идут открытым текстом."
   while true; do
-    ask WEB_PORT "Порт дашборда" 80 '^[0-9]{1,5}$'
+    banned=${RESERVED_PORTS// /, }; [[ $REDIS -eq 0 ]] || banned="$banned, 6379"
+    hint "Порт страницы дашборда." "80: -> http://адрес/wg-watch/" "8080: -> http://адрес:8080/wg-watch/" "Запрещены: $banned"
+    ask WEB_PORT "Порт дашборда" '^[0-9]{1,5}$'
     valid_port "$WEB_PORT" || continue
     if [[ $REDIS -eq 1 && $WEB_PORT == 6379 ]]; then echo "Порт 6379 нужен для Redis."; continue; fi
     port_busy "$WEB_PORT" || break
     echo "Порт занят другой программой."
   done
-  # без своего текущего адреса на новом сервере в дашборд было бы не зайти
-  CLIENT=${SSH_CONNECTION:-}; CLIENT=${CLIENT%% *}
-  [[ $CLIENT =~ ^[0-9.]+$ ]] || CLIENT=
-  ask ALLOW "Кого пускать в дашборд: IP/подсети через пробел, all = всех" "$PREFIX.0/24${CLIENT:+ $CLIENT}" '^(all|[0-9./ ]+)$'
 else
   echo "Без nginx настройте reverse proxy сами (раздел 10 инструкции)."
-  ask SCHEME "Ваш прокси будет работать по https или http" https '^https?$'
+  hint "https, если прокси с сертификатом, иначе http."
+  ask SCHEME "Ваш прокси будет работать по https или http" '^https?$'
 fi
 ORIGIN=$SCHEME://$DOMAIN
 [[ $NGINX -eq 0 || $WEB_PORT == 80 ]] || ORIGIN=$ORIGIN:$WEB_PORT
@@ -429,17 +498,37 @@ HOSTS=127.0.0.1,localhost,$DOMAIN
 ORIGINS=$ORIGIN
 NAMES=$DOMAIN
 if [[ $NGINX -eq 1 && $DOMAIN != "$IP" ]]; then
-  # из VPN дашборд открывается и по внутреннему адресу сервера
+  # Из VPN дашборд открывается и по внутреннему адресу сервера.
   VPN_URL=http://$IP; [[ $WEB_PORT == 80 ]] || VPN_URL=$VPN_URL:$WEB_PORT
   HOSTS=$HOSTS,$IP; ORIGINS=$ORIGINS,$VPN_URL; NAMES="$NAMES $IP"
 fi
 
 echo
-echo "Интерфейс: $IFACE ($IP/24, порт $PORT_WG, новый: $NEW_WG, NAT: $NAT)"
-echo "Дашборд:   $ORIGIN/wg-watch/ (nginx: $NGINX, доступ: ${ALLOW:-на вашем прокси})"
 confirm "Вы хотите установить wg-watch?" || return 0
 preflight
-confirm "Начать установку?" || return 0
+
+yn() { if [[ $1 -eq 1 ]]; then echo "да"; else echo "нет"; fi; }
+echo
+banner "Будет применено"
+echo "Интерфейс WireGuard: $IFACE ($([[ $NEW_WG -eq 1 ]] && echo новый || echo существующий))"
+echo "Адрес в туннеле: $IP/24"
+echo "Порт WireGuard: $PORT_WG/udp"
+if [[ $NEW_WG -eq 1 ]]; then
+  echo "NAT в интернет: $(yn "$NAT")$([[ $NAT -eq 0 ]] || echo " (через $WAN)")"
+fi
+echo "Адрес для клиентов: $ENDPOINT"
+echo "DNS клиентов: $DNS"
+echo "AllowedIPs клиентов: $ALLOWED"
+echo "Redis: $(yn "$REDIS")"
+echo "nginx: $(yn "$NGINX")"
+if [[ $NGINX -eq 1 ]]; then
+  echo "Порт дашборда: $WEB_PORT"
+else
+  echo "Протокол прокси: $SCHEME"
+fi
+echo "Адрес дашборда: $ORIGIN/wg-watch/"
+echo
+confirm "Всё верно, начать установку?" || return 0
 
 install -d -m 700 "$STATE"
 : > "$STATE/state"
@@ -477,13 +566,14 @@ else
   systemctl enable --now "wg-quick@$IFACE"
 fi
 
-step "3. Скачивание и сборка..."
-ensure_go
+step "3. Скачивание репозитория..."
 deploy_files
+step "4. Сборка..."
+ensure_go
 build_all
 
-step "4. Настройка конфигов..."
-# policy.conf намеренно не создаётся: в образце включена политика minecraft.
+step "5. Настройка конфигов..."
+# Файл policy.conf намеренно не создаётся: в образце включена политика minecraft.
 cd "$APP/conf"
 for f in *.env.example; do install -m 600 "$f" "${f%.example}"; done
 
@@ -506,7 +596,7 @@ set_kv wg-watch-web.env WG_IFACE "$IFACE"
 set_kv wg-watch-web.env ALLOWED_HOSTS "$HOSTS"
 set_kv wg-watch-web.env CSRF_TRUSTED_ORIGINS "$ORIGINS"
 set_kv wg-watch-web.env CSRF_COOKIE_SECURE "$SECURE"
-# без Redis адрес оставляем пустым: счётчики хранятся в памяти процесса
+# Без Redis адрес оставляем пустым: счётчики хранятся в памяти процесса.
 REDIS_URL=; [[ $REDIS -eq 0 ]] || REDIS_URL=redis://127.0.0.1:6379/0
 set_kv wg-watch-web.env REDIS_URL "$REDIS_URL"
 
@@ -520,7 +610,7 @@ set_kv wg-clients.env CLIENT_SUBNET_PREFIX "$PREFIX"
 set_kv wg-clients.env SERVER_IP_LAST_OCTET "${IP##*.}"
 remember CONFIG_DONE 1
 
-step "5. Запуск сервисов..."
+step "6. Запуск сервисов..."
 install_units "$IFACE"
 health_check
 
@@ -528,10 +618,6 @@ health_check
 if [[ $NGINX -eq 1 ]]; then
   {
     printf 'server {\n    listen %s;\n    server_name %s;\n\n' "$WEB_PORT" "$NAMES"
-    if [[ $ALLOW != all ]]; then
-      for a in $ALLOW; do printf '    allow %s;\n' "$a"; done
-      printf '    deny all;\n\n'
-    fi
     cat <<'NGX'
     location = /wg-watch {
         rewrite ^ $scheme://$http_host/wg-watch/ redirect;
@@ -558,9 +644,24 @@ NGX
   cp "$SITE" "$STATE/nginx.conf"
 fi
 
+echo
+banner "Установка завершена"
+echo "Что сделано:"
+echo "Новых пакетов: $(wc -l < "$STATE/packages")"
+if [[ $NEW_WG -eq 1 ]]; then
+  echo "WireGuard: создан интерфейс $IFACE ($IP/24, порт $PORT_WG/udp)"
+else
+  echo "WireGuard: использован существующий интерфейс $IFACE"
+fi
+[[ $NAT -eq 0 ]] || echo "NAT и forwarding: включены через $WAN"
+echo "Программа собрана и лежит в $APP"
+echo "Сервисы: запущены и отвечают"
+[[ $NGINX -eq 0 ]] || echo "nginx: настроен на порту $WEB_PORT"
+[[ $REDIS -eq 0 ]] || echo "Redis: включён"
+echo "Временные файлы: удаляются при выходе"
 cat <<MSG
 
-Готово. Логин: admin   Пароль: $WEB_PASSWORD
+Логин: admin   Пароль: $WEB_PASSWORD
 (пароль также лежит в $APP/conf/wg-watch-web.env)
 Адрес: $ORIGIN/wg-watch/
 
@@ -593,10 +694,17 @@ main() {
   command -v apt-get >/dev/null || die "нужен Debian или Ubuntu (apt)"
   check_os
 
+  # Переносим запись об установке, сделанную предыдущей версией скрипта.
+  if [[ -d /var/lib/wg-watch-installer && ! -e $STATE ]]; then
+    install -d -m 700 "$APP"
+    chmod 755 "$APP"
+    mv /var/lib/wg-watch-installer "$STATE"
+  fi
+
   local action=${1:-} choice
   if [[ -z $action ]]; then
     menu
-    ask choice "Введите номер" 0 '^[0-4]$'
+    ask choice "Введите номер" '^[0-4]$'
     case $choice in
       1) action=install ;;
       2) action=remove ;;
