@@ -20,8 +20,6 @@
 - [Как это устроено](#как-это-устроено)
 - [Как работают графики и JSON API](#как-работают-графики-и-json-api)
 - [Безопасность](#безопасность)
-- [Требования](#требования)
-- [Совместимость и допущения](#совместимость-и-допущения)
 - [Установка](#установка)
 - [Вклад и поддержка](#вклад-и-поддержка)
 - [Лицензия](#лицензия)
@@ -345,20 +343,6 @@ Flask проверяет формат ключа в `api/traffic` (44 симво
 
 ---
 
-## Требования
-
-- Linux с systemd.
-- Утилиты WireGuard (`wg`, `wg-quick`), интерфейс управляется как `wg-quick@<интерфейс>`.
-- Go (версия — в `go.mod`) для сборки демона и менеджера.
-- Python 3 (разрабатывалось на 3.13) с модулем `venv` (на Debian/Ubuntu это пакет `python3-venv`). Зависимости веб-части (Flask, gunicorn, requests и др.) ставятся в виртуальное окружение из `requirements.txt`; `redis` нужен только если вы хотите хранить счётчики rate-limit в Redis.
-- `flock`, `awk`, `timeout` (util-linux / coreutils).
-- Для почты: команда `mail` из GNU Mailutils и MTA, например postfix (скрипты используют синтаксис `-E 'set sendmail=…'`).
-- Reverse proxy для HTTPS (пример для nginx ниже).
-
----
-
-## Совместимость и допущения
-
 ### Мониторинг
 
 **Почти не зависит от вашей схемы.** Демон читает пиров из ядра, ему нужно только имя интерфейса (`WG_IFACE`). Имена клиентов берутся из `<CLIENTS_DIR>/<имя>/public.key`; если такой структуры нет, пиры просто показываются по публичному ключу.
@@ -401,7 +385,7 @@ bash install-wg-watch.sh
 ```text
 root@debian:~# ./install-wg-watch.sh 
 ==========================================
-  Установка wg-watch
+Установка wg-watch
 ==========================================
 ВНИМАНИЕ: скрипт делает чистую минимальную установку
 (Debian 12/13, Ubuntu 22.04+).
@@ -417,58 +401,152 @@ https://github.com/solovyov-m1chail/wg-watch/blob/main/wg-watch/MANUAL.md
 4. Проверка статуса установки
 0. Выход
 
-Введите номер [0]: 1
-Как назвать туннельный интерфейс WireGuard (или имя уже существующего) [wg0]: 
-Конфига /etc/wireguard/wg0.conf нет, создам новый интерфейс wg0.
-Адрес сервера внутри туннеля (/24) [10.10.10.1]: 
-UDP-порт WireGuard [51820]: 
-Выпускать клиентов в интернет через этот сервер (NAT) (y/n) [y]: n
-Домен или IP, по которому будет открываться дашборд [192.168.1.130]: 
-Внешний адрес VPN для клиентов (host:port; за NAT укажите белый IP) [192.168.1.130:51820]: 
-DNS для клиентов [1.1.1.1]: 
-AllowedIPs клиентов (0.0.0.0/0 = весь трафик) [10.10.10.0/24]: 
-Установить Redis (необязательно: хранит счётчики попыток входа) (y/n) [n]: y
-Установить минимальный nginx (HTTP без шифрования) (y/n) [y]: y
-Внимание: по HTTP пароль и конфиги с приватными ключами идут открытым текстом.
-Порт дашборда [80]: 
-Кого пускать в дашборд: IP/подсети через пробел, all = всех [10.10.10.0/24 192.168.1.1]: 
+Введите номер: 1
 
-Интерфейс: wg0 (10.10.10.1/24, порт 51820, новый: 1, NAT: 0)
-Дашборд:   http://192.168.1.130/wg-watch/ (nginx: 1, доступ: 10.10.10.0/24 192.168.1.1)
+1) Как назвать туннельный интерфейс WireGuard (или имя уже существующего)
+Пример:
+==========================================
+Имя VPN-интерфейса на сервере.
+wg0, tun0, vpn-home
+==========================================
+Ответ: tun0
+Конфига /etc/wireguard/tun0.conf нет, создам новый интерфейс tun0.
+
+2) Адрес сервера внутри туннеля (/24)
+Пример:
+==========================================
+Адрес сервера внутри VPN, клиенты получат соседние.
+10.8.8.1 (клиенты: 10.8.8.2, 10.8.8.3 и так далее)
+==========================================
+Ответ: 10.10.10.1
+
+3) UDP-порт WireGuard
+Пример:
+==========================================
+Порт, по которому подключаются клиенты.
+51820 или 43545. Запрещены: 6060, 18082, 18083
+==========================================
+Ответ: 51820 
+
+4) Выпускать клиентов в интернет через этот сервер (NAT)
+Пример:
+==========================================
+Клиенты выходят в интернет и домашнюю сеть через этот сервер.
+==========================================
+Ответ [y/n]: n
+
+5) Домен или IP, по которому будет открываться дашборд
+Пример:
+==========================================
+Что вы будете вводить в браузере, без http:// и без порта.
+192.168.1.130 или vpn.example.org
+Адрес этого сервера: 192.168.1.130
+==========================================
+Ответ: 192.168.1.130
+
+6) Внешний адрес VPN для клиентов (host:port; за NAT укажите белый IP)
+Пример:
+==========================================
+Куда клиенты подключаются: адрес:порт.
+Только из дома: 192.168.1.130:51820
+Из интернета: белый IP или домен, например vpn.example.org:51820
+Для этого сервера: 192.168.1.130:51820
+==========================================
+Ответ: 192.168.1.130:51820
+
+7) DNS для клиентов
+Пример:
+==========================================
+Какой DNS-сервер пропишется клиентам, несколько через запятую.
+1.1.1.1 или 1.1.1.1,8.8.8.8
+DNS на самом сервере VPN, если он там есть: 10.10.10.1
+==========================================
+Ответ: 77.88.8.8  
+
+8) AllowedIPs клиентов (0.0.0.0/0 = весь трафик)
+Пример:
+==========================================
+Какой трафик клиент отправляет через VPN (через запятую, без пробелов).
+Весь интернет (нужен NAT): 0.0.0.0/0
+Только VPN: 10.10.10.0/24
+VPN и домашняя: 10.10.10.0/24,192.168.1.0/24
+==========================================
+Ответ: 10.10.10.0/24,192.168.1.0/24
+
+9) Установить Redis
+Пример:
+==========================================
+Хранит счётчики попыток входа.
+Для домашней установки не нужен.
+==========================================
+Ответ [y/n]: y
+
+10) Установить минимальный nginx
+Пример:
+==========================================
+Открывает дашборд в браузере по HTTP, без шифрования.
+==========================================
+Ответ [y/n]: y
+Внимание: по HTTP пароль и конфиги с приватными ключами идут открытым текстом.
+
+11) Порт дашборда
+Пример:
+==========================================
+Порт страницы дашборда.
+80: -> http://адрес/wg-watch/
+8080: -> http://адрес:8080/wg-watch/
+Запрещены: 6060, 18082, 18083, 6379
+==========================================
+Ответ: 80
+
 Вы хотите установить wg-watch? (Y/n) y
 
 ==========================================
-  Проверка перед установкой
+Проверка перед установкой
 ==========================================
-[OK]     порт 6060/tcp свободен
-[OK]     порт 18082/tcp свободен
-[OK]     порт 18083/tcp свободен
-[OK]     порт дашборда 80/tcp доступен
-[OK]     порт WireGuard 51820/udp свободен
-[OK]     порт Redis 6379/tcp доступен
-[OK]     свободно на диске: 15914 МБ
-[OK]     адрес github.com определяется
-[OK]     адрес go.dev определяется
-[OK]     адрес pypi.org определяется
+[OK] порт 6060/tcp свободен
+[OK] порт 18082/tcp свободен
+[OK] порт 18083/tcp свободен
+[OK] порт дашборда 80/tcp доступен
+[OK] порт WireGuard 51820/udp свободен
+[OK] порт Redis 6379/tcp доступен
+[OK] свободно на диске: 15956 МБ
+[OK] адрес github.com определяется
+[OK] адрес go.dev определяется
+[OK] адрес pypi.org определяется
 
 Система готова к установке.
-Начать установку? (Y/n) y
+
+==========================================
+Будет применено
+==========================================
+Интерфейс WireGuard: tun0 (новый)
+Адрес в туннеле: 10.10.10.1/24
+Порт WireGuard: 51820/udp
+NAT в интернет: нет
+Адрес для клиентов: 192.168.1.130:51820
+DNS клиентов: 77.88.8.8
+AllowedIPs клиентов: 10.10.10.0/24,192.168.1.0/24
+Redis: да
+nginx: да
+Порт дашборда: 80
+Адрес дашборда: http://192.168.1.130/wg-watch/
+
+Всё верно, начать установку? (Y/n) y
 ```
 
 <details>
-<summary>1. Установка пакетов (apt)</summary>
+<summary>1. Установка пакетов (apt) — полный вывод</summary>
 
 ```text
 -> 1. Установка пакетов...
-Сущ:1 http://deb.debian.org/debian bookworm InRelease
-Сущ:2 http://security.debian.org/debian-security bookworm-security InRelease      
-Сущ:3 http://deb.debian.org/debian bookworm-updates InRelease                     
+Сущ:1 http://security.debian.org/debian-security bookworm-security InRelease      
+Сущ:2 http://deb.debian.org/debian bookworm InRelease                             
+Сущ:3 http://deb.debian.org/debian bookworm-updates InRelease
 Чтение списков пакетов… Готово            
 Чтение списков пакетов… Готово
 Построение дерева зависимостей… Готово
 Чтение информации о состоянии… Готово         
-Уже установлен пакет git самой новой версии (1:2.39.5-0+deb12u3).
-Уже установлен пакет curl самой новой версии (7.88.1-10+deb12u15).
 Уже установлен пакет sudo самой новой версии (1.9.13p3-1+deb12u4).
 Уже установлен пакет openssl самой новой версии (3.0.22-1~deb12u2).
 Уже установлен пакет ca-certificates самой новой версии (20250419~deb12u2).
@@ -479,13 +557,72 @@ AllowedIPs клиентов (0.0.0.0/0 = весь трафик) [10.10.10.0/24]:
 Уже установлен пакет iproute2 самой новой версии (6.1.0-3).
 Уже установлен пакет procps самой новой версии (2:4.0.2-3).
 Будут установлены следующие дополнительные пакеты:
-  libatomic1 liblzf1 redis-tools
+  git-man libatomic1 libcurl4 liberror-perl liblzf1 nginx-common patch redis-tools
+Предлагаемые пакеты:
+  git-daemon-run | git-daemon-sysvinit git-doc git-email git-gui gitk gitweb git-cvs git-mediawiki git-svn fcgiwrap nginx-doc ssl-cert ed diffutils-doc ruby-redis
 Следующие НОВЫЕ пакеты будут установлены:
-  libatomic1 liblzf1 nginx redis-server redis-tools
-Обновлено 0 пакетов, установлено 5 новых пакетов.
-...
+  curl git git-man libatomic1 libcurl4 liberror-perl liblzf1 nginx nginx-common patch redis-server redis-tools
+Обновлено 0 пакетов, установлено 12 новых пакетов, для удаления отмечено 0 пакетов, и 0 пакетов не обновлено.
+Необходимо скачать 0 B/11,9 MB архивов.
+После данной операции объём занятого дискового пространства возрастёт на 57,8 MB.
+Предварительная настройка пакетов …
+Выбор ранее не выбранного пакета libatomic1:amd64.
+(Чтение базы данных … на данный момент установлено 35729 файлов и каталогов.)
+Подготовка к распаковке …/00-libatomic1_12.2.0-14+deb12u1_amd64.deb …
+Распаковывается libatomic1:amd64 (12.2.0-14+deb12u1) …
+Выбор ранее не выбранного пакета liblzf1:amd64.
+Подготовка к распаковке …/01-liblzf1_3.6-3_amd64.deb …
+Распаковывается liblzf1:amd64 (3.6-3) …
+Выбор ранее не выбранного пакета redis-tools.
+Подготовка к распаковке …/02-redis-tools_5%3a7.0.15-1~deb12u10_amd64.deb …
+Распаковывается redis-tools (5:7.0.15-1~deb12u10) …
+Выбор ранее не выбранного пакета redis-server.
+Подготовка к распаковке …/03-redis-server_5%3a7.0.15-1~deb12u10_amd64.deb …
+Распаковывается redis-server (5:7.0.15-1~deb12u10) …
+Выбор ранее не выбранного пакета libcurl4:amd64.
+Подготовка к распаковке …/04-libcurl4_7.88.1-10+deb12u15_amd64.deb …
+Распаковывается libcurl4:amd64 (7.88.1-10+deb12u15) …
+Выбор ранее не выбранного пакета curl.
+Подготовка к распаковке …/05-curl_7.88.1-10+deb12u15_amd64.deb …
+Распаковывается curl (7.88.1-10+deb12u15) …
+Выбор ранее не выбранного пакета liberror-perl.
+Подготовка к распаковке …/06-liberror-perl_0.17029-2_all.deb …
+Распаковывается liberror-perl (0.17029-2) …
+Выбор ранее не выбранного пакета git-man.
+Подготовка к распаковке …/07-git-man_1%3a2.39.5-0+deb12u3_all.deb …
+Распаковывается git-man (1:2.39.5-0+deb12u3) …
+Выбор ранее не выбранного пакета git.
+Подготовка к распаковке …/08-git_1%3a2.39.5-0+deb12u3_amd64.deb …
+Распаковывается git (1:2.39.5-0+deb12u3) …
+Выбор ранее не выбранного пакета nginx-common.
+Подготовка к распаковке …/09-nginx-common_1.22.1-9+deb12u12_all.deb …
+Распаковывается nginx-common (1.22.1-9+deb12u12) …
+Выбор ранее не выбранного пакета nginx.
+Подготовка к распаковке …/10-nginx_1.22.1-9+deb12u12_amd64.deb …
+Распаковывается nginx (1.22.1-9+deb12u12) …
+Выбор ранее не выбранного пакета patch.
+Подготовка к распаковке …/11-patch_2.7.6-7+deb12u1_amd64.deb …
+Распаковывается patch (2.7.6-7+deb12u1) …
+Настраивается пакет nginx-common (1.22.1-9+deb12u12) …
+Created symlink /etc/systemd/system/multi-user.target.wants/nginx.service → /lib/systemd/system/nginx.service.
+Настраивается пакет liberror-perl (0.17029-2) …
+Настраивается пакет liblzf1:amd64 (3.6-3) …
+Настраивается пакет libatomic1:amd64 (12.2.0-14+deb12u1) …
+Настраивается пакет patch (2.7.6-7+deb12u1) …
+Настраивается пакет libcurl4:amd64 (7.88.1-10+deb12u15) …
+Настраивается пакет git-man (1:2.39.5-0+deb12u3) …
+Настраивается пакет curl (7.88.1-10+deb12u15) …
 Настраивается пакет nginx (1.22.1-9+deb12u12) …
+Upgrading binary: nginx.
+Настраивается пакет redis-tools (5:7.0.15-1~deb12u10) …
+Настраивается пакет git (1:2.39.5-0+deb12u3) …
 Настраивается пакет redis-server (5:7.0.15-1~deb12u10) …
+Created symlink /etc/systemd/system/redis.service → /lib/systemd/system/redis-server.service.
+Created symlink /etc/systemd/system/multi-user.target.wants/redis-server.service → /lib/systemd/system/redis-server.service.
+Обрабатываются триггеры для man-db (2.11.2-2) …
+Обрабатываются триггеры для libc-bin (2.36-9+deb12u15) …
+Synchronizing state of redis-server.service with SysV service script with /lib/systemd/systemd-sysv-install.
+Executing: /lib/systemd/systemd-sysv-install enable redis-server
 ```
 
 </details>
@@ -495,21 +632,38 @@ AllowedIPs клиентов (0.0.0.0/0 = весь трафик) [10.10.10.0/24]:
 
 ```text
 -> 2. Настройка WireGuard...
-Created symlink /etc/systemd/system/multi-user.target.wants/wg-quick@wg0.service → /lib/systemd/system/wg-quick@.service.
+Created symlink /etc/systemd/system/multi-user.target.wants/wg-quick@tun0.service → /lib/systemd/system/wg-quick@.service.
 ```
 
 </details>
 
 <details>
-<summary>3. Скачивание и сборка (git, Go, pip)</summary>
+<summary>3. Скачивание репозитория</summary>
 
 ```text
--> 3. Скачивание и сборка...
-Клонирование в «/tmp/tmp.r2BWLw92lK»...
+-> 3. Скачивание репозитория...
+Репозиторий: https://github.com/solovyov-m1chail/wg-watch.git
+Временная папка: /tmp/tmp.ZDmnIupdXL/src
+Клонирование в «/tmp/tmp.ZDmnIupdXL/src»...
 remote: Enumerating objects: 84, done.
-remote: Total 84 (delta 11), reused 80 (delta 11), pack-reused 0
-Получение объектов: 100% (84/84), 2.63 МиБ | 428.00 КиБ/с, готово.
+remote: Counting objects: 100% (84/84), done.
+remote: Compressing objects: 100% (69/69), done.
+remote: Total 84 (delta 11), reused 80 (delta 11), pack-reused 0 (from 0)
+Получение объектов: 100% (84/84), 2.63 МиБ | 1.22 МиБ/с, готово.
+Определение изменений: 100% (11/11), готово.
+Репозиторий скачан.
+Файлы скопированы в /opt/wg-watch
+Удаляю скачанную копию: /tmp/tmp.ZDmnIupdXL/src
+Удалено.
+```
 
+</details>
+
+<details>
+<summary>4. Сборка: wg-watch-daemon</summary>
+
+```text
+-> 4. Сборка...
 ==========================================
   Сборка wg-watch-daemon
 ==========================================
@@ -518,47 +672,117 @@ remote: Total 84 (delta 11), reused 80 (delta 11), pack-reused 0
 -> 2. Статический анализ (go vet)...
 go: downloading github.com/fsnotify/fsnotify v1.10.1
 go: downloading golang.zx2c4.com/wireguard/wgctrl v0.0.0-20241231184526-a9ab2273dd10
-...
+go: downloading golang.zx2c4.com/wireguard v0.0.0-20250521234502-f333402bd9cb
+go: downloading golang.org/x/sys v0.48.0
+go: downloading golang.org/x/crypto v0.57.0
+go: downloading github.com/mdlayher/genetlink v1.4.0
+go: downloading github.com/mdlayher/netlink v1.11.2
+go: downloading golang.org/x/net v0.59.0
+go: downloading github.com/mdlayher/socket v0.7.0
+go: downloading golang.org/x/sync v0.23.0
 -> 3. Компиляция...
 -> 4. Установка прав...
 Готово! wg-watch-daemon собран.
+```
 
+</details>
+
+<details>
+<summary>4. Сборка: wg-watch-manager</summary>
+
+```text
 ==========================================
   Сборка wg-watch-manager
 ==========================================
-...
+Начинаем сборку...
+-> 1. Проверка форматирования (gofmt)...
+-> 2. Статический анализ (go vet)...
+-> 3. Компиляция...
+-> 4. Установка прав...
 Готово! wg-watch-manager собран.
+Удаляю временные файлы сборки: /tmp/tmp.ZDmnIupdXL/gobuild
+```
 
+</details>
+
+<details>
+<summary>4. Сборка: Python venv и pip</summary>
+
+```text
+Collecting blinker==1.9.0
+  Downloading blinker-1.9.0-py3-none-any.whl (8.5 kB)
+Collecting certifi==2026.10.18
+  Downloading certifi-2026.10.18-py3-none-any.whl (134 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 134.1/134.1 kB 1.2 MB/s eta 0:00:00
+Collecting charset-normalizer==3.5.2
+  Downloading charset_normalizer-3.5.2-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (269 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 270.0/270.0 kB 4.0 MB/s eta 0:00:00
+Collecting click==8.5.0
+  Downloading click-8.5.0-py3-none-any.whl (125 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 125.3/125.3 kB 963.1 kB/s eta 0:00:00
 Collecting Flask==3.0.3
   Downloading flask-3.0.3-py3-none-any.whl (101 kB)
-...
-Successfully installed Flask-3.0.3 Jinja2-3.1.6 MarkupSafe-3.0.4 Werkzeug-3.1.9 ...
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 101.7/101.7 kB 8.5 MB/s eta 0:00:00
+Collecting gunicorn==22.0.0
+  Downloading gunicorn-22.0.0-py3-none-any.whl (84 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 84.4/84.4 kB 8.7 MB/s eta 0:00:00
+Collecting idna==3.20
+  Downloading idna-3.20-py3-none-any.whl (69 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 69.6/69.6 kB 8.7 MB/s eta 0:00:00
+Collecting itsdangerous==2.2.0
+  Downloading itsdangerous-2.2.0-py3-none-any.whl (16 kB)
+Collecting Jinja2==3.1.6
+  Downloading jinja2-3.1.6-py3-none-any.whl (134 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 134.9/134.9 kB 8.5 MB/s eta 0:00:00
+Collecting MarkupSafe==3.0.4
+  Downloading markupsafe-3.0.4-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (22 kB)
+Collecting packaging==26.3
+  Downloading packaging-26.3-py3-none-any.whl (129 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 130.0/130.0 kB 8.8 MB/s eta 0:00:00
+Collecting redis==8.1.0
+  Downloading redis-8.1.0-py3-none-any.whl (560 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 560.6/560.6 kB 6.0 MB/s eta 0:00:00
+Collecting requests==2.34.2
+  Downloading requests-2.34.2-py3-none-any.whl (73 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 73.1/73.1 kB 17.5 MB/s eta 0:00:00
+Collecting urllib3==2.8.0
+  Downloading urllib3-2.8.0-py3-none-any.whl (135 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 135.7/135.7 kB 9.5 MB/s eta 0:00:00
+Collecting Werkzeug==3.1.9
+  Downloading werkzeug-3.1.9-py3-none-any.whl (228 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 228.7/228.7 kB 7.2 MB/s eta 0:00:00
+Collecting async-timeout>=4.0.3
+  Downloading async_timeout-5.0.1-py3-none-any.whl (6.2 kB)
+Installing collected packages: urllib3, packaging, MarkupSafe, itsdangerous, idna, click, charset-normalizer, certifi, blinker, async-timeout, Werkzeug, requests, redis, Jinja2, gunicorn, Flask
+Successfully installed Flask-3.0.3 Jinja2-3.1.6 MarkupSafe-3.0.4 Werkzeug-3.1.9 async-timeout-5.0.1 blinker-1.9.0 certifi-2026.10.18 charset-normalizer-3.5.2 click-8.5.0 gunicorn-22.0.0 idna-3.20 itsdangerous-2.2.0 packaging-26.3 redis-8.1.0 requests-2.34.2 urllib3-2.8.0
 ```
 
 </details>
 
 <details>
-<summary>4. Настройка конфигов</summary>
+<summary>5. Настройка конфигов</summary>
 
 ```text
--> 4. Настройка конфигов...
+-> 5. Настройка конфигов...
 ```
 
 </details>
 
 <details>
-<summary>5. Запуск сервисов и проверка healthz</summary>
+<summary>6. Запуск сервисов и проверка</summary>
 
 ```text
--> 5. Запуск сервисов...
+-> 6. Запуск сервисов...
 Created symlink /etc/systemd/system/multi-user.target.wants/wg-watch-daemon.service → /etc/systemd/system/wg-watch-daemon.service.
 Created symlink /etc/systemd/system/multi-user.target.wants/wg-watch-manager.service → /etc/systemd/system/wg-watch-manager.service.
 Created symlink /etc/systemd/system/multi-user.target.wants/wg-watch-web.service → /etc/systemd/system/wg-watch-web.service.
-{"status":"ok"}  <- 18082/healthz OK
-{"status":"ok"}  <- 18083/healthz OK
-{"status":"ok"}  <- 6060/check OK
+[OK] 18082/healthz отвечает
+[OK] 18083/healthz отвечает
+[OK] 6060/check отвечает
 nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
 nginx: configuration file /etc/nginx/nginx.conf test is successful
+Synchronizing state of nginx.service with SysV service script with /lib/systemd/systemd-sysv-install.
+Executing: /lib/systemd/systemd-sysv-install enable nginx
 ```
 
 </details>
@@ -566,7 +790,19 @@ nginx: configuration file /etc/nginx/nginx.conf test is successful
 В конце:
 
 ```text
-Готово. Логин: admin   Пароль: <сгенерированный>
+==========================================
+Установка завершена
+==========================================
+Что сделано:
+Новых пакетов: 12
+WireGuard: создан интерфейс tun0 (10.10.10.1/24, порт 51820/udp)
+Программа собрана и лежит в /opt/wg-watch
+Сервисы: запущены и отвечают
+nginx: настроен на порту 80
+Redis: включён
+Временные файлы: удаляются при выходе
+
+Логин: admin   Пароль: <сгенерированный>
 (пароль также лежит в /opt/wg-watch/conf/wg-watch-web.env)
 Адрес: http://192.168.1.130/wg-watch/
 
@@ -581,7 +817,6 @@ nginx: configuration file /etc/nginx/nginx.conf test is successful
 - **Issues и pull requests я не обещаю разбирать** — у меня нет на это времени и опыта работы с GitHub. Если что-то не работает — скорее всего, быстрее будет разобраться самому по коду, чем ждать ответа от меня.
 - **Опыта работы с GitHub у меня почти нет.** Я просто выложил код. Если вы нашли баг — форкните, поправьте, пользуйтесь. Если хотите поделиться исправлением — pull request, но без гарантий, что я его увижу и вмержу.
 - **Помощь пришла от Claude.** Большая часть кода и документации сделана с помощью Claude (Anthropic). Это не отменяет необходимости читать код перед запуском.
-
 ---
 
 ## Лицензия
