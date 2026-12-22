@@ -1,4 +1,7 @@
-<h1 align="center">wg-watch</h1>
+<p align="center">
+  <img src="/wg-watch/web/static/favicon.svg" width="70" height="70" alt=""><br>
+  <strong style="font-size: 32px;">wg-watch</strong>
+</p>
 
 <p align="center">
   Небольшой дашборд для своего сервера WireGuard: кто сейчас онлайн, сколько трафика передал, что происходило за ночь.<br>
