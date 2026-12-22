@@ -396,6 +396,183 @@ Flask проверяет формат ключа в `api/traffic` (44 симво
 bash install-wg-watch.sh
 ```
 
+### Пример запуска
+
+```text
+root@debian:~# ./install-wg-watch.sh 
+==========================================
+  Установка wg-watch
+==========================================
+ВНИМАНИЕ: скрипт делает чистую минимальную установку
+(Debian 12/13, Ubuntu 22.04+).
+Если вы ставите на другой или уже настроенный сервер,
+рекомендуется ручная установка по инструкции:
+https://github.com/solovyov-m1chail/wg-watch/blob/main/wg-watch/MANUAL.md
+
+Что вы хотите сделать?
+
+1. Установить
+2. Удалить
+3. Восстановить
+4. Проверка статуса установки
+0. Выход
+
+Введите номер [0]: 1
+Как назвать туннельный интерфейс WireGuard (или имя уже существующего) [wg0]: 
+Конфига /etc/wireguard/wg0.conf нет, создам новый интерфейс wg0.
+Адрес сервера внутри туннеля (/24) [10.10.10.1]: 
+UDP-порт WireGuard [51820]: 
+Выпускать клиентов в интернет через этот сервер (NAT) (y/n) [y]: n
+Домен или IP, по которому будет открываться дашборд [192.168.1.130]: 
+Внешний адрес VPN для клиентов (host:port; за NAT укажите белый IP) [192.168.1.130:51820]: 
+DNS для клиентов [1.1.1.1]: 
+AllowedIPs клиентов (0.0.0.0/0 = весь трафик) [10.10.10.0/24]: 
+Установить Redis (необязательно: хранит счётчики попыток входа) (y/n) [n]: y
+Установить минимальный nginx (HTTP без шифрования) (y/n) [y]: y
+Внимание: по HTTP пароль и конфиги с приватными ключами идут открытым текстом.
+Порт дашборда [80]: 
+Кого пускать в дашборд: IP/подсети через пробел, all = всех [10.10.10.0/24 192.168.1.1]: 
+
+Интерфейс: wg0 (10.10.10.1/24, порт 51820, новый: 1, NAT: 0)
+Дашборд:   http://192.168.1.130/wg-watch/ (nginx: 1, доступ: 10.10.10.0/24 192.168.1.1)
+Вы хотите установить wg-watch? (Y/n) y
+
+==========================================
+  Проверка перед установкой
+==========================================
+[OK]     порт 6060/tcp свободен
+[OK]     порт 18082/tcp свободен
+[OK]     порт 18083/tcp свободен
+[OK]     порт дашборда 80/tcp доступен
+[OK]     порт WireGuard 51820/udp свободен
+[OK]     порт Redis 6379/tcp доступен
+[OK]     свободно на диске: 15914 МБ
+[OK]     адрес github.com определяется
+[OK]     адрес go.dev определяется
+[OK]     адрес pypi.org определяется
+
+Система готова к установке.
+Начать установку? (Y/n) y
+```
+
+<details>
+<summary>1. Установка пакетов (apt)</summary>
+
+```text
+-> 1. Установка пакетов...
+Сущ:1 http://deb.debian.org/debian bookworm InRelease
+Сущ:2 http://security.debian.org/debian-security bookworm-security InRelease      
+Сущ:3 http://deb.debian.org/debian bookworm-updates InRelease                     
+Чтение списков пакетов… Готово            
+Чтение списков пакетов… Готово
+Построение дерева зависимостей… Готово
+Чтение информации о состоянии… Готово         
+Уже установлен пакет git самой новой версии (1:2.39.5-0+deb12u3).
+Уже установлен пакет curl самой новой версии (7.88.1-10+deb12u15).
+Уже установлен пакет sudo самой новой версии (1.9.13p3-1+deb12u4).
+Уже установлен пакет openssl самой новой версии (3.0.22-1~deb12u2).
+Уже установлен пакет ca-certificates самой новой версии (20250419~deb12u2).
+Уже установлен пакет python3 самой новой версии (3.11.2-1+b1).
+Уже установлен пакет python3-venv самой новой версии (3.11.2-1+b1).
+Уже установлен пакет wireguard-tools самой новой версии (1.0.20210914-1+b1).
+Уже установлен пакет iptables самой новой версии (1.8.9-2).
+Уже установлен пакет iproute2 самой новой версии (6.1.0-3).
+Уже установлен пакет procps самой новой версии (2:4.0.2-3).
+Будут установлены следующие дополнительные пакеты:
+  libatomic1 liblzf1 redis-tools
+Следующие НОВЫЕ пакеты будут установлены:
+  libatomic1 liblzf1 nginx redis-server redis-tools
+Обновлено 0 пакетов, установлено 5 новых пакетов.
+...
+Настраивается пакет nginx (1.22.1-9+deb12u12) …
+Настраивается пакет redis-server (5:7.0.15-1~deb12u10) …
+```
+
+</details>
+
+<details>
+<summary>2. Настройка WireGuard</summary>
+
+```text
+-> 2. Настройка WireGuard...
+Created symlink /etc/systemd/system/multi-user.target.wants/wg-quick@wg0.service → /lib/systemd/system/wg-quick@.service.
+```
+
+</details>
+
+<details>
+<summary>3. Скачивание и сборка (git, Go, pip)</summary>
+
+```text
+-> 3. Скачивание и сборка...
+Клонирование в «/tmp/tmp.r2BWLw92lK»...
+remote: Enumerating objects: 84, done.
+remote: Total 84 (delta 11), reused 80 (delta 11), pack-reused 0
+Получение объектов: 100% (84/84), 2.63 МиБ | 428.00 КиБ/с, готово.
+
+==========================================
+  Сборка wg-watch-daemon
+==========================================
+Начинаем сборку...
+-> 1. Проверка форматирования (gofmt)...
+-> 2. Статический анализ (go vet)...
+go: downloading github.com/fsnotify/fsnotify v1.10.1
+go: downloading golang.zx2c4.com/wireguard/wgctrl v0.0.0-20241231184526-a9ab2273dd10
+...
+-> 3. Компиляция...
+-> 4. Установка прав...
+Готово! wg-watch-daemon собран.
+
+==========================================
+  Сборка wg-watch-manager
+==========================================
+...
+Готово! wg-watch-manager собран.
+
+Collecting Flask==3.0.3
+  Downloading flask-3.0.3-py3-none-any.whl (101 kB)
+...
+Successfully installed Flask-3.0.3 Jinja2-3.1.6 MarkupSafe-3.0.4 Werkzeug-3.1.9 ...
+```
+
+</details>
+
+<details>
+<summary>4. Настройка конфигов</summary>
+
+```text
+-> 4. Настройка конфигов...
+```
+
+</details>
+
+<details>
+<summary>5. Запуск сервисов и проверка healthz</summary>
+
+```text
+-> 5. Запуск сервисов...
+Created symlink /etc/systemd/system/multi-user.target.wants/wg-watch-daemon.service → /etc/systemd/system/wg-watch-daemon.service.
+Created symlink /etc/systemd/system/multi-user.target.wants/wg-watch-manager.service → /etc/systemd/system/wg-watch-manager.service.
+Created symlink /etc/systemd/system/multi-user.target.wants/wg-watch-web.service → /etc/systemd/system/wg-watch-web.service.
+{"status":"ok"}  <- 18082/healthz OK
+{"status":"ok"}  <- 18083/healthz OK
+{"status":"ok"}  <- 6060/check OK
+nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
+nginx: configuration file /etc/nginx/nginx.conf test is successful
+```
+
+</details>
+
+В конце:
+
+```text
+Готово. Логин: admin   Пароль: <сгенерированный>
+(пароль также лежит в /opt/wg-watch/conf/wg-watch-web.env)
+Адрес: http://192.168.1.130/wg-watch/
+
+Если включён файрвол (здесь или у провайдера), откройте 51820/udp и порт дашборда.
+```
+
 ## Вклад и поддержка
 
 **Это личный проект, а не продукт с поддержкой.**
