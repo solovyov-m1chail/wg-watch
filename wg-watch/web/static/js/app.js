@@ -1160,18 +1160,34 @@ if (refreshBtn) {
 // ─── Кнопка скачивания журнала событий ───────────────────────────────
 const downloadBtn = document.getElementById('downloadBtn');
 if (downloadBtn) {
-  const downloadLogs = () => {
-    showToast(t('logsDownloading') || 'Скачивание логов...', 'success');
-    downloadEvents();
-  };
-
-  downloadBtn.addEventListener('click', downloadLogs);
-  downloadBtn.addEventListener('keydown', e => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      downloadLogs();
-    }
-  });
+    const downloadLogs = async () => {
+        if (downloadBtn.disabled) return;
+        downloadBtn.disabled = true;
+        try {
+            const res = await downloadEvents();
+            if (res.ok) {
+                showToast(t('eventsDownloaded'), 'success');
+            } else if (res.empty) {
+                showToast(t('eventsLogEmpty'), 'error');
+            } else if (res.error === 'too_many_requests') {
+                showToast(t('errTooManyRequests'), 'error');
+            } else {
+                const localized = translateError(res.error);
+                showToast(localized !== res.error ? localized : t('downloadError'), 'error');
+            }
+        } catch (err) {
+            showToast(t('downloadError'), 'error');
+        } finally {
+            downloadBtn.disabled = false;
+        }
+    };
+    downloadBtn.addEventListener('click', downloadLogs);
+    downloadBtn.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            downloadLogs();
+        }
+    });
 }
 
 // ─── Кнопка выхода ───────────────────────────────────────────────────
@@ -1259,7 +1275,7 @@ document.getElementById('peers').addEventListener('click', e => {
     clientToDelete = card.dataset.peerKey;
     const nameEl = card.querySelector('.name');
     const displayName = nameEl ? nameEl.textContent : (clientToDelete || '');
-    if (deleteClientName) deleteClientName.textContent = tFormat('deleteClientBody', { NAME: displayName });
+    if (deleteClientName) deleteClientName.textContent = displayName;
     openModal(deleteModal);
     return;
   }
