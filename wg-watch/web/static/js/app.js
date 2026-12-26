@@ -1275,7 +1275,7 @@ document.getElementById('peers').addEventListener('click', e => {
     clientToDelete = card.dataset.peerKey;
     const nameEl = card.querySelector('.name');
     const displayName = nameEl ? nameEl.textContent : (clientToDelete || '');
-    if (deleteClientName) deleteClientName.textContent = displayName;
+    if (deleteClientName) deleteClientName.textContent = tFormat('deleteClientBody', { NAME: displayName });
     openModal(deleteModal);
     return;
   }
