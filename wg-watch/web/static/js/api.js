@@ -177,9 +177,67 @@ export function clearEvents() {
 }
 
 // ─── downloadEvents ───────────────────────────────────────────────────
-// Скачивание журнала: браузер сам обработает заголовок Content-Disposition.
-export function downloadEvents() {
-  window.location.href = URL_EVENTS_DOWNLOAD;
+// Скачивание журнала через fetch. Возвращает { ok, empty?, error? }.
+// Rate limit: не чаще одного раза в 3 секунды (защита от спама).
+let lastDownloadAt = 0;
+const DOWNLOAD_COOLDOWN_MS = 3000;
+
+export async function downloadEvents() {
+    const now = Date.now();
+    if (now - lastDownloadAt < DOWNLOAD_COOLDOWN_MS) {
+        return { ok: false, error: 'too_many_requests' };
+    }
+    lastDownloadAt = now;
+
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
+    try {
+        const res = await fetch(URL_EVENTS_DOWNLOAD, {
+            cache: 'no-store',
+            credentials: 'same-origin',
+            signal: ctrl.signal,
+        });
+        const token = res.headers.get('X-CSRF-Token');
+        if (token) csrfToken = token;
+
+        if (res.status === 401) {
+            redirectToLogin();
+            return { ok: false, error: 'unauthorized' };
+        }
+
+        // Читаем код ошибки из тела ДО решения про статус — прокси может менять HTTP-код.
+        let bodyError = null;
+        if (!res.ok) {
+            try { const d = await res.json(); if (d && d.error) bodyError = d.error; } catch (e) { /* не JSON */ }
+        }
+
+        // «Пусто / нет файла»: и по 404, и по коду no_events_file (устойчиво к прокси).
+        if (res.status === 404 || bodyError === 'no_events_file') {
+            return { ok: false, empty: true };
+        }
+        if (!res.ok) {
+            return { ok: false, error: bodyError || 'read_failed' };
+        }
+
+        const blob = await res.blob();
+        if (blob.size === 0) return { ok: false, empty: true };
+
+        // Реальное скачивание: создаём временную ссылку и кликаем по ней.
+        const objectUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = objectUrl;
+        a.download = 'wg-watch-events.log';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+
+        return { ok: true };
+    } catch (e) {
+        return { ok: false, error: 'manager_unreachable' };
+    } finally {
+        clearTimeout(timer);
+    }
 }
 
 // ═══════════════════════════════════════════════════════════════════════
