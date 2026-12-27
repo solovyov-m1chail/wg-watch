@@ -181,7 +181,7 @@ LOG_MAX_AGE_DAYS (30, 0 — не удалять по возрасту)
 | Переменная | Что должно быть | Если не так |
 |---|---|---|
 | `MANAGER_TOKEN` | тот же, что в `wg-watch-web.env` | создание/удаление/скачивание конфига вернёт 401 от менеджера |
-| `CLIENT_NAME_MAX` | тот же, что в `wg-watch-web.env` (`64`) | интерфейс может отправить имя длиннее/короче, чем примет менеджер; `invalid_name` на валидном для UI имени |
+| `CLIENT_NAME_MAX` | тот же, что в `wg-watch-web.env и wg-clients.env` (`64`) | интерфейс может отправить имя длиннее/короче, чем примет менеджер; `invalid_name` на валидном для UI имени |
 | `CLIENT_SCRIPT_TIMEOUT` | `< MANAGER_TIMEOUT` из `web.env` | Flask оборвёт запрос раньше, чем скрипт закончит → в UI ошибка, а клиент может остаться наполовину созданным |
 
 > Менеджер читает env сам и **не перезаписывает** уже заданные переменные окружения. Если хотите переопределить что-то через systemd — задайте переменную в юните, она имеет приоритет.
@@ -212,7 +212,7 @@ LOG_MAX_AGE_DAYS (30, 0 — не удалять по возрасту)
 | `CSRF_TRUSTED_ORIGINS` | `https://<ваш домен>,http://<ваш IP>:6060` (со схемой, через запятую); пусто — проверка Origin/Referer отключена (WARNING) | Origin/Referer check отключён |
 | `URL_PREFIX` | `/wg-watch` (совпадает с путём на прокси и `<base href>`) | статика и API грузятся по неверному пути, дашборд «пустой» или 404 |
 | `CSRF_COOKIE_SECURE` | `1`, если снаружи HTTPS-прокси, иначе `0` для HTTP | CSRF-cookie не отправляется / отправляется по HTTP |
-| `CLIENT_NAME_MAX` | `64` (как в `manager.env`) | см. раздел 3 |
+| `CLIENT_NAME_MAX` | `64` (как в `wg-watch-manager.env` и `wg-clients.env` ) | см. раздел 3 |
 | `MANAGER_TIMEOUT` | `> CLIENT_SCRIPT_TIMEOUT` | Flask оборвёт запрос раньше, чем скрипт закончит |
 
 **Лимиты интерфейса (связаны с `EVENTS_KEEP_LINES` в `daemon.env`):**
@@ -265,6 +265,7 @@ LOG_MAX_AGE_DAYS (30, 0 — не удалять по возрасту)
 | `DNS`, `ALLOWED_IPS`, `SERVER_ENDPOINT` | заменить на свои | клиенты создадутся с чужими DNS/AllowedIPs/endpoint |
 | `EVENTS_FILE` | тот же, что в `wg-watch-daemon.env` | события от скриптов пишутся в один файл, демон читает другой → в ленте их не видно |
 | `CLIENT_MAIL_ENABLED` | `NO`, если не хотите отправлять `.conf` с приватным ключом по почте (принимает **только** `YES` / `NO`) | письмо с приватным ключом уйдёт по почте |
+| `CLIENT_NAME_MAX` | `64`, (как в `wg-watch-manager.env` и `wg-watch-web.env` ) |
 
 ## 6. `policy.conf` и `policy.log`
 
@@ -341,7 +342,7 @@ zcat /opt/wg-watch/logs/policy.log.1.gz    # предыдущий архив
 |---|---|---|
 | `DAEMON_TOKEN` | `daemon.env` = `web.env` | `/api/state` вернёт 401, в логе демона `AUTH: rejected ...` |
 | `MANAGER_TOKEN` | `manager.env` = `web.env` | создание/удаление/скачивание конфига вернёт 401 от менеджера |
-| `CLIENT_NAME_MAX` | `manager.env` = `web.env` | `invalid_name` на валидном для UI имени |
+| `CLIENT_NAME_MAX` | `wg-watch-web.env` = `wg-watch-manager.env` = `wg-clients.env` | `invalid_name` на валидном для UI имени |
 | `CLIENT_SCRIPT_TIMEOUT` | `< MANAGER_TIMEOUT` (`manager.env` / `web.env`) | Flask оборвёт запрос раньше, чем скрипт закончит |
 | `EVENTS_FILE` | `daemon.env` = `wg-clients.env` | события от скриптов не видны в ленте |
 | `EVENTS_KEEP_LINES` | `>= EVENTS_LIMIT` и `EVENTS_LIMIT_PEER` (`web.env`) | лента короче, чем ожидает интерфейс |
