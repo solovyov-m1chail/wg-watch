@@ -1008,10 +1008,10 @@ def api_state():
         if r.status_code == 401:
             logger.error("CRITICAL: Daemon rejected token! Check DAEMON_TOKEN in env files.")
             raise ValueError("unauthorized")
-
         r.raise_for_status()
         data = r.json()
         data["user"] = session.get("user")
+        data["limits"] = {"client_name_max": CLIENT_NAME_MAX}
         return jsonify(data)
     except Exception as e:
         logger.error("failed to reach stats daemon: %s", e)
@@ -1021,7 +1021,8 @@ def api_state():
             "iface": {},
             "traffic": {},
             "uptime": None,
-            "user": session.get("user")
+            "user": session.get("user"),
+            "limits": {"client_name_max": CLIENT_NAME_MAX},
         }), 200
 
 # ─── События ──────────────────────────────────────────────────────────
