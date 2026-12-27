@@ -733,6 +733,17 @@ func main() {
 	mux.HandleFunc("/api/create", requireToken(handleCreate))
 	mux.HandleFunc("/api/delete", requireToken(handleDelete))
 	mux.HandleFunc("/api/config", requireToken(handleConfig))
+	// /api/ping — заглушка для проверки токена со стороны Flask.
+	mux.HandleFunc("/api/ping", requireToken(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", http.MethodGet)
+			writeJSONError(w, http.StatusMethodNotAllowed, "method_not_allowed")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write([]byte(`{"ok":true,"message":"pong"}`))
+	}))
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
