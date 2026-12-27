@@ -1324,7 +1324,7 @@ def _startup_check_tokens() -> None:
         "manager",
         f"http://{MANAGER_HOST}:{MANAGER_PORT}/api/ping",
         _manager_headers(),
-        ok_statuses=(200, 400, 404),
+        ok_statuses=(200,),
     )
 
 
