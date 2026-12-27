@@ -1883,6 +1883,28 @@ func (d *Daemon) handleEventsDownload(w http.ResponseWriter, r *http.Request) {
 	w.Write(data)
 }
 
+// ─── writeJSONError ───────────────────────────────────────────────────
+// Отдаёт JSON-ошибку с корректным Content-Type.
+func writeJSONError(w http.ResponseWriter, code int, errMsg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	w.Write([]byte(`{"ok":false,"error":"` + errMsg + `"}`))
+}
+
+// ─── handlePing ─────────────────────────────────────────────────────
+// Заглушка для проверки токена со стороны Flask.
+func (d *Daemon) handlePing(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		writeJSONError(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write([]byte(`{"ok":true,"message":"pong"}`))
+}
+
 // ─── requireToken ─────────────────────────────────────────────────────
 // requireToken проверяет заголовок X-Daemon-Token за постоянное время.
 // Сравнение constant-time защищает от timing-атак на секрет.
@@ -1911,6 +1933,8 @@ func (d *Daemon) startStatsServer() {
 	mux.HandleFunc("/api/events", d.requireToken(d.handleEvents))
 	mux.HandleFunc("/api/events/download", d.requireToken(d.handleEventsDownload))
 	mux.HandleFunc("/api/events/clear", d.requireToken(d.handleClearEvents))
+	// /api/ping — заглушка для проверки токена со стороны Flask.
+	mux.HandleFunc("/api/ping", d.requireToken(d.handlePing))
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
