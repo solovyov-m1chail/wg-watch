@@ -656,6 +656,35 @@ main {
   opacity: 0.35;
 }
 
+/* ─── Заливка под линией спарклайна ─────────────────────────────────── */
+.sparkline-container polygon {
+  stroke: none;
+  opacity: 0.18;
+  transition: opacity .25s ease;
+}
+.sparkline-container polygon.rx-fill { fill: var(--green); }
+.sparkline-container polygon.tx-fill { fill: var(--accent); }
+
+/* При наведении на карточку заливка становится чуть заметнее. */
+.peer:hover .sparkline-container polygon,
+.peer.selected .sparkline-container polygon {
+  opacity: 0.28;
+}
+
+/* Устаревшие данные (spark-stale): приглушаем заливку. */
+.sparkline-container polyline.spark-stale ~ polygon {
+  opacity: 0.10;
+}
+
+/* Светлая тема: чуть прозрачнее, чтобы не «съедала» фон. */
+html[data-theme="light"] .sparkline-container polygon {
+  opacity: 0.22;
+}
+html[data-theme="light"] .peer:hover .sparkline-container polygon,
+html[data-theme="light"] .peer.selected .sparkline-container polygon {
+  opacity: 0.32;
+}
+
 /* ─── Заглушка «нет данных» ──────────────────────────────────────────── */
 .sparkline-container.sparkline-empty {
   display: flex;
