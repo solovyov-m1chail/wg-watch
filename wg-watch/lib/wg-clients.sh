@@ -33,6 +33,7 @@ export CLIENT_MAIL_TO="${CLIENT_MAIL_TO:-}"
 export CLIENT_MAIL_FROM="${CLIENT_MAIL_FROM:-root}"
 export CLIENT_MAIL_SMTP_HOST="${CLIENT_MAIL_SMTP_HOST:-}"
 export CLIENT_MAIL_SMTP_PORT="${CLIENT_MAIL_SMTP_PORT:-25}"
+export CLIENT_NAME_MAX="${CLIENT_NAME_MAX:-64}"
 
 log_err() {
     echo "ERROR: $*" >&2
@@ -119,9 +120,10 @@ wgcfg_unlock() {
 }
 
 wgcfg_validate_name() {
-    [[ "$1" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || return 2
-    [[ "$1" == "." || "$1" == ".." ]] && return 2
-    [[ "$1" == .* ]] && return 2
+    local n="$1" re="^[A-Za-z0-9._-]{1,${CLIENT_NAME_MAX}}$"
+    [[ "$n" =~ $re ]] || return 2
+    [[ "$n" == "." || "$n" == ".." ]] && return 2
+    [[ "$n" == .* ]] && return 2
     return 0
 }
 
