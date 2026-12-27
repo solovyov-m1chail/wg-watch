@@ -1057,7 +1057,6 @@ def api_events_download():
             return jsonify({"error": "daemon_unauthorized"}), 500
         if r.status_code == 404:
             return jsonify({"error": "no_events_file"}), 404
-        # Демон вернул другую ошибку (500 read_failed и т.п.) — проксируем как есть
         if r.status_code >= 400:
             return Response(
                 r.content,
