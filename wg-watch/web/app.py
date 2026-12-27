@@ -1056,8 +1056,15 @@ def api_events_download():
             logger.error("CRITICAL: Daemon rejected token on /api/events/download! Check DAEMON_TOKEN in env files.")
             return jsonify({"error": "daemon_unauthorized"}), 500
         if r.status_code == 404:
-            return jsonify({"error": "no events file"}), 404
-        r.raise_for_status()
+            return jsonify({"error": "no_events_file"}), 404
+        # Демон вернул другую ошибку (500 read_failed и т.п.) — проксируем как есть
+        if r.status_code >= 400:
+            return Response(
+                r.content,
+                status=r.status_code,
+                mimetype=r.headers.get('Content-Type', 'application/json'),
+                headers={"Cache-Control": "no-store"},
+            )
     except requests.RequestException as e:
         logger.error("failed to download events from daemon: %s", e)
         return jsonify({"error": "stats daemon unreachable"}), 502
