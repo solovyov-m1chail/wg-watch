@@ -398,14 +398,14 @@ TRAFFIC_FILE=/opt/wg-watch/data/traffic-history.json
 
 | Переменная | Что указать |
 |---|---|
-| `MANAGER_TOKEN` | `openssl rand -base64 32`; **должен совпадать** с `MANAGER_TOKEN` в `wg-watch-web.env` |
+| `MANAGER_TOKEN` | `openssl rand -base64 32` **должен совпадать** с `MANAGER_TOKEN` в `wg-watch-web.env` |
 
 Проверить/подогнать:
 
 | Переменная | Значение |
 |---|---|
-| `CLIENT_NAME_MAX` | `64`; **должен совпадать** с `CLIENT_NAME_MAX` в `wg-watch-web.env` |
-| `CLIENT_SCRIPT_TIMEOUT` | `30`; **должен быть меньше** `MANAGER_TIMEOUT` в `wg-watch-web.env` |
+| `CLIENT_NAME_MAX` | `64` **должен совпадать** в `wg-watch-web.env`,`wg-watch-manager.env`,`wg-clients.env` |
+| `CLIENT_SCRIPT_TIMEOUT` | `30` **должен быть меньше** `MANAGER_TIMEOUT` в `wg-watch-web.env` |
 
 Пути:
 
@@ -434,6 +434,7 @@ MANAGER_PORT=18083
 | `ALLOWED_HOSTS` | `127.0.0.1,localhost,<ваш домен или IP>`; если список пуст — проверка Host отключена (не рекомендуется) |
 | `CSRF_TRUSTED_ORIGINS` | `https://<ваш домен>,http://<ваш IP>:6060` (со схемой, через запятую) |
 | `URL_PREFIX` | `/wg-watch`; **должен совпадать** с путём на reverse proxy и с `<base href>` в `web/static/index.html` и `web/templates/login.html` |
+| `CLIENT_NAME_MAX` | `64` **должен совпадать** в `wg-watch-web.env`,`wg-watch-manager.env`,`wg-clients.env` |
 
 Проверить/подогнать:
 
@@ -441,7 +442,7 @@ MANAGER_PORT=18083
 EVENTS_LIMIT, EVENTS_LIMIT_PEER, EVENTS_LIMIT_MAX
 DAEMON_TIMEOUT=2.0
 MANAGER_TIMEOUT=35.0             # больше CLIENT_SCRIPT_TIMEOUT
-CLIENT_NAME_MAX=64               # совпадает с менеджером
+CLIENT_NAME_MAX=64               # совпадает с менеджером и библиотекой скриптов
 CSRF_COOKIE_SECURE=1             # См. важное примечание ниже!
 CSRF_COOKIE_SAMESITE=Strict
 SESSION_COOKIE_HTTPONLY=1
@@ -479,6 +480,7 @@ PORT=6060
 | `CLIENT_SUBNET_PREFIX` | `10.10.10` |
 | `CLIENT_IP_MIN` | `2` |
 | `CLIENT_IP_MAX` | `254` |
+| `CLIENT_NAME_MAX` | `64` **должен совпадать** в `wg-watch-web.env`,`wg-watch-manager.env`,`wg-clients.env` |
 | `SERVER_IP_LAST_OCTET` | `1` |
 | `CLIENT_MAIL_ENABLED` | `NO` (при `YES` письмо содержит `.conf` с приватным ключом; принимает **только** `YES` / `NO`) |
 | `CLIENT_MAIL_TO`, `CLIENT_MAIL_FROM`, `CLIENT_MAIL_SMTP_HOST`, `CLIENT_MAIL_SMTP_PORT` | параметры почты |
@@ -545,7 +547,7 @@ zcat /opt/wg-watch/logs/policy.log.1.gz    # предыдущий архив
 |---|---|
 | `DAEMON_TOKEN` | `wg-watch-daemon.env` и `wg-watch-web.env` |
 | `MANAGER_TOKEN` | `wg-watch-manager.env` и `wg-watch-web.env` |
-| `CLIENT_NAME_MAX` | `wg-watch-manager.env` и `wg-watch-web.env` |
+| `CLIENT_NAME_MAX` | `wg-watch-manager.env` и `wg-watch-web.env` и `wg-clients.env` |
 | `CLIENT_SCRIPT_TIMEOUT` (менеджер) | меньше `MANAGER_TIMEOUT` (веб) |
 | `EVENTS_FILE` | `wg-watch-daemon.env` и `wg-clients.env` |
 | `URL_PREFIX` | с путём на прокси и `<base href>` в HTML |
