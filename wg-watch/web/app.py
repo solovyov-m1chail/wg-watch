@@ -1055,9 +1055,14 @@ def api_events():
 @app.get("/api/events/download")
 @login_required
 def api_events_download():
+    if not _check_rate_limit():
+        resp = jsonify({"ok": False, "error": "too_many_requests",
+                        "message": "Rate limit exceeded"})
+        resp.headers["Retry-After"] = str(ACTION_WINDOW)
+        return resp, 429
     try:
         r = requests.get(f"http://{DAEMON_HOST}:{DAEMON_PORT}/api/events/download",
-                         headers=_daemon_headers(), timeout=(DAEMON_TIMEOUT, 15))
+            headers=_daemon_headers(), timeout=(DAEMON_TIMEOUT, 15))
         if r.status_code == 401:
             logger.error("CRITICAL: Daemon rejected token on /api/events/download! Check DAEMON_TOKEN in env files.")
             return jsonify({"error": "daemon_unauthorized"}), 500
@@ -1073,7 +1078,6 @@ def api_events_download():
     except requests.RequestException as e:
         logger.error("failed to download events from daemon: %s", e)
         return jsonify({"error": "stats daemon unreachable"}), 502
-
     logger.info("events log downloaded: ip=%s", _s(request.remote_addr))
     return Response(
         r.content,
