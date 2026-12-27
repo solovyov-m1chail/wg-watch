@@ -157,7 +157,10 @@ let bigChartPk              = null;
 let bigChartIsRx            = null;
 let chartMetrics            = { h: 0, padLeft: 92, padBottom: 40, padTop: 20, padL: 30, padR: 36, chartW: 0, chartH: 0, plotW: 0 };
 const BIG_CHART_Y_VISIBLE   = false; // Масштаб оси Y по видимой части графика (false — по всей истории).
-const BIG_CHART_SMOOTH_PX   = 4; // Ширина полосы усреднения линии в пикселях (0 — без сглаживания, больше — плавнее).
+const BIG_CHART_Y_SCALE     = 'sqrt'; // 'lin' — линейная, 'sqrt' — корневая, 'log' — логарифмическая
+const BIG_CHART_Y_POWER     = 0.28; // чем меньше — тем сильнее видны мелкие всплески (0.5 = sqrt, 0.3 ≈ мягкий лог)
+const BIG_CHART_LOG_FLOOR   = 100; // нижняя граница лог-шкалы, Б/с; всё ниже рисуется у нулевой линии
+const BIG_CHART_SMOOTH_PX   = 0; // Ширина полосы усреднения линии в пикселях (0 — без сглаживания, больше — плавнее).
 const BIG_CHART_PX_PER_MIN  = 20; // Минимальный масштаб большого графика: пикселей на минуту (должен быть меньше PX_MAX).
 const BIG_CHART_PX_MAX      = 120; // Максимальный масштаб (для коротких периодов).
 const BIG_CHART_TARGET_W    = 12000; // К этой общей ширине (px) подгоняется масштаб, чтобы длинный период не становился огромным.
@@ -165,7 +168,7 @@ const BIG_CHART_BREAK_MS    = 5 * 60 * 1000; // Пауза без трафика
 const BIG_CHART_BREAK_PX    = 110; // Ширина пометки простоя на оси, пикселей.
 const BIG_CHART_PAD_MS      = 60 * 1000; // Сколько тишины показывать вокруг активного участка (до и после трафика).
 const BIG_CHART_ACTIVE_BPS  = 512; // Скорость (Б/с), с которой трафик считается заметным (мелкий keepalive не в счёт).
-const BIG_CHART_BIN_JUMP_PX = 15; // Перепад высоты в одной полосе, при котором обрыв сохраняется, а не усредняется.
+const BIG_CHART_BIN_JUMP_PX = 5; // Перепад высоты в одной полосе, при котором обрыв сохраняется, а не усредняется.
 let bigChartModel           = null; // Модель оси времени и ряда после расчёта размеров (участки, координаты точек).
 let bigChartScroll          = null; // Прокручиваемая область графика.
 let bigChartInner           = null; // Блок, ширина которого растёт вместе с периодом.
@@ -388,44 +391,42 @@ function renderSparkline(pk, isRx, isOnline) {
   const key = isRx ? 'rx' : 'tx';
   const h = trafficHistory.get(pk);
   const s = h ? h.samples : [];
-
   const significant = s.filter(x => x[key] >= SPARK_NOISE_BPS);
   let peak = 0;
   for (const x of significant) if (x[key] > peak) peak = x[key];
-
   const lastSignificantT = significant.length ? significant[significant.length - 1].t : 0;
   const now = nowMs();
-
   if (s.length < 2 || peak === 0 || (now - lastSignificantT) > SPARK_NO_DATA_TIMEOUT_MS) {
     return '';
   }
-
   const base = SPARK_H - SPARK_PAD;
   const end = now;
   const scale = niceCeil(Math.max(peak, SPARK_MIN_SCALE));
-
   const pts = sparkSeries(s, key, end).map(x => {
     const px = Math.min(Math.max(SPARK_W - ((end - x.t) / SPARK_WINDOW_MS) * SPARK_W, 0), SPARK_W);
     const py = base - (x.v / scale) * (SPARK_H - 2 * SPARK_PAD);
     return `${px.toFixed(1)},${py.toFixed(1)}`;
   }).join(' ');
 
+  // Заливка: замыкаем контур по нижнему краю графика
+  const fillPts = `${pts} ${SPARK_W},${base} 0,${base}`;
+  const fillClass = isRx ? 'rx-fill' : 'tx-fill';
+  const fill = `<polygon class="${fillClass}" points="${fillPts}"/>`;
+
   const cls = isRx
     ? (isOnline ? 'rx-line' : 'rx-line spark-stale')
     : (isOnline ? 'tx-line' : 'tx-line spark-stale');
   const line = `<polyline class="${cls}" points="${pts}"/>`;
-
-  const tip = `${isRx ? t('rxTitle') : t('txTitle')} · ` +
+  const tip = `${isRx ? t('rxTitle') : t('txTitle')} ·` +
     tFormat('sparkTitle', { SEC: SPARK_WINDOW_MS / 1000, PEAK: humanBytes(peak) });
-
   const sparkHash = cls + '|' + pts;
-
-  return `<div class="sparkline-container" title="${escapeHtml(tip)}" data-spark-hash="${sparkHash}">
-    <svg viewBox="0 0 ${SPARK_W} ${SPARK_H}" preserveAspectRatio="none" aria-hidden="true">
-      <line class="spark-base" x1="0" y1="${base}" x2="${SPARK_W}" y2="${base}"/>
-      ${line}
-    </svg>
-  </div>`;
+  return ` <div class="sparkline-container" title="${escapeHtml(tip)}" data-spark-hash="${sparkHash}">
+ <svg viewBox="0 0 ${SPARK_W} ${SPARK_H}" preserveAspectRatio="none" aria-hidden="true">
+ <line class="spark-base" x1="0" y1="${base}" x2="${SPARK_W}" y2="${base}"/>
+ ${fill}
+ ${line}
+ </svg>
+</div>`;
 }
 
 // ─── Обновление контейнера спарклайна ────────────────────────────────
@@ -434,7 +435,6 @@ function renderSparkline(pk, isRx, isOnline) {
 function setSparkHtml(container, html) {
   if (container.__sparkHtml === html) return;
   container.__sparkHtml = html;
-
   const oldPoly = container.querySelector('polyline');
   if (oldPoly && html.includes('<polyline')) {
     const tpl = document.createElement('template');
@@ -443,9 +443,19 @@ function setSparkHtml(container, html) {
     const newPoly = tpl.content.querySelector('polyline');
     const oldBox  = container.firstElementChild;
     if (newBox && newPoly && oldBox &&
-        oldBox.className === newBox.className &&
-        oldPoly.getAttribute('class') === newPoly.getAttribute('class')) {
+      oldBox.className === newBox.className &&
+      oldPoly.getAttribute('class') === newPoly.getAttribute('class')) {
+
+      // Обновляем линию
       oldPoly.setAttribute('points', newPoly.getAttribute('points') || '');
+
+      // Обновляем заливку (polygon), если она присутствует
+      const oldFill = container.querySelector('polygon');
+      const newFill = tpl.content.querySelector('polygon');
+      if (oldFill && newFill) {
+        oldFill.setAttribute('points', newFill.getAttribute('points') || '');
+      }
+
       const tip = newBox.getAttribute('title');
       if (tip) oldBox.setAttribute('data-title', tip);
       return;
@@ -1724,7 +1734,7 @@ function createBigChartSkeleton() {
       `;
 
       px = bigChartTToX(shownT, M.segs);
-      py = bottom - Math.min(shownV / (m.maxVal || 1), 1.5) * m.chartH;
+      py = bottom - bigChartYFrac(shownV, m.maxVal || 1) * m.chartH;
     }
 
     // Если подсказка не помещается над точкой (пик у верхнего края) — показываем её под точкой.
@@ -1974,105 +1984,110 @@ function updateBigChart() {
   drawBigChart();
 }
 
+// ─── Значение → доля высоты (степенная шкала) ───────────────────────
+// p < 1 приподнимает мелкие значения; p = 1 — обычная линейная.
+function bigChartYFrac(v, maxVal) {
+  if (!(maxVal > 0)) return 0;
+  const p = BIG_CHART_Y_POWER || 1;
+  return Math.min(Math.pow(Math.max(v, 0) / maxVal, p), 1.05);
+}
+
 // ─── Отрисовка большого графика ──────────────────────────────────────
 // Рисует линию, заливку, сетку, пометки простоев и подписи. Масштаб по вертикали считается по ВИДИМОЙ части,
 // поэтому старый высокий пик где-то далеко в истории не «сплющивает» то, что вы смотрите сейчас.
 // Вызывается при обновлении данных и при прокрутке.
 function drawBigChart() {
-  const M = bigChartModel;
-  if (!bigChartPk || !bigChartScroll || !bigChartSvg || !M) return;
-  const m = chartMetrics;
-  const { d, segs, sx, plotW, contentW, pxPerMin } = M;
-  const bottom = m.padTop + m.chartH;
+const M = bigChartModel;
+if (!bigChartPk || !bigChartScroll || !bigChartSvg || !M) return;
+const m = chartMetrics;
+const { d, segs, sx, plotW, contentW, pxPerMin } = M;
+const bottom = m.padTop + m.chartH;
 
-  // Масштаб оси Y.
-  let maxVal = niceCeil(Math.max(M.peakAll * 1.05, 1024));
-  if (BIG_CHART_Y_VISIBLE) {
-    const x0 = bigChartScroll.scrollLeft - 40;
-    const x1 = bigChartScroll.scrollLeft + bigChartScroll.clientWidth + 40;
-    let peak = 0;
-    for (let i = 0; i < sx.length; i++) {
-      if (sx[i] < x0) continue;
-      if (sx[i] > x1) break;
-      if (d.series[i].v > peak) peak = d.series[i].v;
-    }
-    // Не меньше 1 КБ/с, чтобы шум в несколько байт не растягивался на всю высоту.
-    maxVal = niceCeil(Math.max(peak * 1.05, 1024));
-  }
-  if (!Number.isFinite(maxVal) || maxVal <= 0) maxVal = 1024;
-  m.maxVal = maxVal;
-
-  // Линия: точки в пикселях → усреднение по узким полосам → плавная кривая.
-  const pxPts = [];
+// Масштаб оси Y.
+let maxVal = niceCeil(Math.max(M.peakAll * 1.05, 1024));
+if (BIG_CHART_Y_VISIBLE) {
+  const x0 = bigChartScroll.scrollLeft - 40;
+  const x1 = bigChartScroll.scrollLeft + bigChartScroll.clientWidth + 40;
+  let peak = 0;
   for (let i = 0; i < sx.length; i++) {
-    const py = bottom - Math.min(d.series[i].v / maxVal, 1.5) * m.chartH;
-    if (Number.isFinite(sx[i]) && Number.isFinite(py)) pxPts.push([sx[i], py]);
+    if (sx[i] < x0) continue;
+    if (sx[i] > x1) break;
+    if (d.series[i].v > peak) peak = d.series[i].v;
   }
-  const lineEl = document.getElementById('bigChartLine');
-  const areaEl = document.getElementById('bigChartArea');
-  if (lineEl) {
-    const binned = binPoints(pxPts, BIG_CHART_SMOOTH_PX);
-    const path = smoothPath(binned);
-    if (!path) {
-      // Меньше двух точек: убираем прежнюю линию и заливку, чтобы не оставались «призраки».
-      lineEl.setAttribute('d', '');
-      if (areaEl) areaEl.setAttribute('d', '');
-    } else {
-      lineEl.setAttribute('d', path);
-      // Заливка под линией: всплески читаются как «объём» трафика.
-      if (areaEl) {
-        const xa = binned[0][0].toFixed(1);
-        const xb = binned[binned.length - 1][0].toFixed(1);
-        areaEl.setAttribute('d', `${path}L${xb},${bottom}L${xa},${bottom}Z`);
-      }
+  maxVal = niceCeil(Math.max(peak * 1.05, 1024));
+}
+if (!Number.isFinite(maxVal) || maxVal <= 0) maxVal = 1024;
+m.maxVal = maxVal;
+
+// Линия: точки в пикселях → усреднение по полосам → плавная кривая.
+const pxPts = [];
+for (let i = 0; i < sx.length; i++) {
+  const py = bottom - bigChartYFrac(d.series[i].v, maxVal) * m.chartH;
+  if (Number.isFinite(sx[i]) && Number.isFinite(py)) pxPts.push([sx[i], py]);
+}
+const lineEl = document.getElementById('bigChartLine');
+const areaEl = document.getElementById('bigChartArea');
+if (lineEl) {
+  const binned = binPoints(pxPts, BIG_CHART_SMOOTH_PX);
+  const path = smoothPath(binned);
+  if (!path) {
+    lineEl.setAttribute('d', '');
+    if (areaEl) areaEl.setAttribute('d', '');
+  } else {
+    lineEl.setAttribute('d', path);
+    if (areaEl) {
+      const xa = binned[0][0].toFixed(1);
+      const xb = binned[binned.length - 1][0].toFixed(1);
+      areaEl.setAttribute('d', `${path}L${xb},${bottom}L${xa},${bottom}Z`);
     }
   }
+}
 
-  // Сетка: горизонтальные линии на всю ширину.
-  let gridHtml = '';
-  for (let i = 0; i <= 4; i++) {
-    const y = m.padTop + (i / 4) * m.chartH;
-    gridHtml += `<line class="chart-grid-line" x1="${m.padL}" y1="${y}" x2="${m.padL + contentW}" y2="${y}" />`;
+// Сетка: горизонтальные линии на всю ширину.
+let gridHtml = '';
+for (let i = 0; i <= 4; i++) {
+  const y = m.padTop + (i / 4) * m.chartH;
+  gridHtml += `<line class="chart-grid-line" x1="${m.padL}" y1="${y}" x2="${m.padL + contentW}" y2="${y}" />`;
+}
+
+// Подписи и вертикальная сетка.
+const stepMs = pickTimeStepMs(pxPerMin);
+const withSec = stepMs < 60000;
+const tzShift = -new Date(d.minTime).getTimezoneOffset() * 60000;
+let xHtml = '';
+for (const sg of segs) {
+  const w = sg.x1 - sg.x0;
+  if (sg.type === 'break') {
+    const cx = (sg.x0 + sg.x1) / 2;
+    const dur = humanDuration(Math.round((sg.t1 - sg.t0) / 1000));
+    gridHtml += `<rect class="chart-break-bg" x="${sg.x0}" y="${m.padTop}" width="${w}" height="${m.chartH}" />`;
+    gridHtml += `<line class="chart-break-line" x1="${sg.x0}" y1="${m.padTop}" x2="${sg.x0}" y2="${bottom}" />`;
+    gridHtml += `<line class="chart-break-line" x1="${sg.x1}" y1="${m.padTop}" x2="${sg.x1}" y2="${bottom}" />`;
+    xHtml += `<text class="chart-break-text" x="${cx}" y="${m.padTop + m.chartH * 0.35}" text-anchor="middle">${escapeHtml(t('chartIdle'))}</text>`;
+    xHtml += `<text class="chart-break-text" x="${cx}" y="${m.padTop + m.chartH * 0.35 + 16}" text-anchor="middle">${escapeHtml(dur)}</text>`;
+    continue;
   }
-
-  // Подписи и вертикальная сетка: «круглые» моменты времени внутри активных участков; простои — пометкой.
-  const stepMs = pickTimeStepMs(pxPerMin);
-  const withSec = stepMs < 60000;
-  const tzShift = -new Date(d.minTime).getTimezoneOffset() * 60000;
-  let xHtml = '';
-  for (const sg of segs) {
-    const w = sg.x1 - sg.x0;
-    if (sg.type === 'break') {
-      const cx = (sg.x0 + sg.x1) / 2;
-      const dur = humanDuration(Math.round((sg.t1 - sg.t0) / 1000));
-      gridHtml += `<rect class="chart-break-bg" x="${sg.x0}" y="${m.padTop}" width="${w}" height="${m.chartH}" />`;
-      gridHtml += `<line class="chart-break-line" x1="${sg.x0}" y1="${m.padTop}" x2="${sg.x0}" y2="${bottom}" />`;
-      gridHtml += `<line class="chart-break-line" x1="${sg.x1}" y1="${m.padTop}" x2="${sg.x1}" y2="${bottom}" />`;
-      xHtml += `<text class="chart-break-text" x="${cx}" y="${m.padTop + m.chartH * 0.35}" text-anchor="middle">${escapeHtml(t('chartIdle'))}</text>`;
-      xHtml += `<text class="chart-break-text" x="${cx}" y="${m.padTop + m.chartH * 0.35 + 16}" text-anchor="middle">${escapeHtml(dur)}</text>`;
-      continue;
-    }
-    const span = sg.t1 - sg.t0;
-    if (span <= 0) continue;
-    const first = Math.ceil((sg.t0 + tzShift) / stepMs) * stepMs - tzShift;
-    for (let tk = first; tk <= sg.t1; tk += stepMs) {
-      const x = sg.x0 + ((tk - sg.t0) / span) * w;
-      gridHtml += `<line class="chart-grid-line" x1="${x}" y1="${m.padTop}" x2="${x}" y2="${bottom}" />`;
-      xHtml += `<text class="chart-axis-text" x="${x}" y="${m.h - m.padBottom + 22}" text-anchor="middle">${fmtClock(tk, withSec)}</text>`;
-    }
+  const span = sg.t1 - sg.t0;
+  if (span <= 0) continue;
+  const first = Math.ceil((sg.t0 + tzShift) / stepMs) * stepMs - tzShift;
+  for (let tk = first; tk <= sg.t1; tk += stepMs) {
+    const x = sg.x0 + ((tk - sg.t0) / span) * w;
+    gridHtml += `<line class="chart-grid-line" x1="${x}" y1="${m.padTop}" x2="${x}" y2="${bottom}" />`;
+    xHtml += `<text class="chart-axis-text" x="${x}" y="${m.h - m.padBottom + 22}" text-anchor="middle">${fmtClock(tk, withSec)}</text>`;
   }
+}
+document.getElementById('chartGrid').innerHTML = gridHtml;
+document.getElementById('chartXLabels').innerHTML = xHtml;
 
-  document.getElementById('chartGrid').innerHTML = gridHtml;
-  document.getElementById('chartXLabels').innerHTML = xHtml;
-
-  // Ось Y (неподвижная).
-  let yHtml = '';
-  for (let i = 0; i <= 4; i++) {
-    const y = m.padTop + (i / 4) * m.chartH;
-    const val = maxVal - (i / 4) * maxVal;
-    yHtml += `<text class="chart-axis-text" x="${m.padLeft - 10}" y="${y + 4}" text-anchor="end">${fmtRate(val)}</text>`;
-  }
-  document.getElementById('chartYLabels').innerHTML = yHtml;
+// Ось Y (неподвижная).
+const p = BIG_CHART_Y_POWER || 1;
+let yHtml = '';
+for (let i = 0; i <= 4; i++) {
+  const y = m.padTop + (i / 4) * m.chartH;
+  const val = maxVal * Math.pow(1 - i / 4, 1 / p);
+  yHtml += `<text class="chart-axis-text" x="${m.padLeft - 10}" y="${y + 4}" text-anchor="end">${fmtRate(val)}</text>`;
+}
+document.getElementById('chartYLabels').innerHTML = yHtml;
 }
 
 // ─── Закрытие и перерисовка большого графика ─────────────────────────
