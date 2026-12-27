@@ -13,6 +13,7 @@ ExecStart=/opt/wg-watch/venv/bin/gunicorn \
     --bind ${HOST}:${PORT} \
     --workers 1 \
     --threads 4 \
+    --preload \
     --pid /opt/wg-watch/pids/web.pid \
     --access-logfile /dev/null \
     --error-logfile - \
