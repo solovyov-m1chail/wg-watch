@@ -265,6 +265,12 @@ def _require_env(name: str) -> str:
 # 3. КОНФИГУРАЦИЯ
 # ═══════════════════════════════════════════════════════════════════════
 
+# ─── Тест подключения к сервисам ──────────────────────────────────────
+STARTUP_TOKEN_CHECK       = _env_bool("STARTUP_TOKEN_CHECK", True)
+STARTUP_TOKEN_TIMEOUT     = _env_float("STARTUP_TOKEN_TIMEOUT", 5.0, 0.1)
+STARTUP_TOKEN_RETRIES     = _env_int("STARTUP_TOKEN_RETRIES", 3, 1)
+STARTUP_TOKEN_RETRY_DELAY = _env_float("STARTUP_TOKEN_RETRY_DELAY", 1.0, 0.0)
+
 # ─── Сеть и интерфейс ─────────────────────────────────────────────────
 WG_IFACE             = _env_str("WG_IFACE", "wg0")
 HOST                 = _env_str("HOST", "127.0.0.1")
@@ -1265,7 +1271,67 @@ def healthz():
     return jsonify({"status": "error", "problems": problems}), 503
 
 # ═══════════════════════════════════════════════════════════════════════
-# 11. СТАТИЧЕСКИЕ ФАЙЛЫ
+# 11 ПРОВЕРКА ТОКЕНОВ ПРИ СТАРТЕ
+# ═══════════════════════════════════════════════════════════════════════
+
+def _startup_check_token(service: str, url: str, headers: dict,
+                         ok_statuses: tuple[int, ...] = (200,)) -> None:
+    last_err = None
+    for attempt in range(1, STARTUP_TOKEN_RETRIES + 1):
+        try:
+            r = requests.get(url, headers=headers, timeout=STARTUP_TOKEN_TIMEOUT)
+        except requests.RequestException as e:
+            last_err = f"{e.__class__.__name__}: {e}"
+            logger.warning("startup check %s attempt %d/%d: %s",
+                           service, attempt, STARTUP_TOKEN_RETRIES, last_err)
+            if attempt < STARTUP_TOKEN_RETRIES:
+                time.sleep(STARTUP_TOKEN_RETRY_DELAY)
+            continue
+
+        if r.status_code in (401, 403):
+            _fatal(
+                f"{service} rejected token (HTTP {r.status_code}) at {url}: "
+                f"check {'DAEMON_TOKEN' if service == 'daemon' else 'MANAGER_TOKEN'} "
+                f"in env files and in the service's own config"
+            )
+
+        if r.status_code in ok_statuses:
+            logger.info("startup check %s: OK (HTTP %d)", service, r.status_code)
+            return
+
+        last_err = f"unexpected HTTP {r.status_code}"
+        logger.warning("startup check %s attempt %d/%d: %s",
+                       service, attempt, STARTUP_TOKEN_RETRIES, last_err)
+        if attempt < STARTUP_TOKEN_RETRIES:
+            time.sleep(STARTUP_TOKEN_RETRY_DELAY)
+
+    _fatal(f"{service} is not reachable at {url} after "
+           f"{STARTUP_TOKEN_RETRIES} attempts: {last_err}")
+
+
+def _startup_check_tokens() -> None:
+    if not STARTUP_TOKEN_CHECK:
+        logger.warning("STARTUP_TOKEN_CHECK=False: skipping token check at startup")
+        return
+
+    _startup_check_token(
+        "daemon",
+        f"http://{DAEMON_HOST}:{DAEMON_PORT}/api/ping",
+        _daemon_headers(),
+        ok_statuses=(200,),
+    )
+    _startup_check_token(
+        "manager",
+        f"http://{MANAGER_HOST}:{MANAGER_PORT}/api/ping",
+        _manager_headers(),
+        ok_statuses=(200, 400, 404),
+    )
+
+
+_startup_check_tokens()
+
+# ═══════════════════════════════════════════════════════════════════════
+# 12. СТАТИЧЕСКИЕ ФАЙЛЫ
 # ═══════════════════════════════════════════════════════════════════════
 
 # ─── Главная ──────────────────────────────────────────────────────────
@@ -1285,7 +1351,7 @@ def static_files(path):
     return send_from_directory(STATIC_DIR, path)
 
 # ═══════════════════════════════════════════════════════════════════════
-# 12. ЗАПУСК / ОСТАНОВКА
+# 13. ЗАПУСК / ОСТАНОВКА
 # ═══════════════════════════════════════════════════════════════════════
 
 # ─── Старт ────────────────────────────────────────────────────────────
