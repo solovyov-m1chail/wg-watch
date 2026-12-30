@@ -1,0 +1,29 @@
+[Unit]
+Description=WG-Watch Client Manager API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+EnvironmentFile=/opt/wg-watch/conf/wg-watch-manager.env
+ExecStart=/opt/wg-watch/bin/wg-watch-manager
+Restart=on-failure
+RestartSec=10
+RestartPreventExitStatus=78
+KillMode=mixed
+TimeoutStopSec=30
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=wg-watch-manager
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadOnlyPaths=/opt/wg-watch/scripts /opt/wg-watch/lib /opt/wg-watch/conf/wg-clients.env /opt/wg-watch/conf/wg-watch-manager.env
+ReadWritePaths=/opt/wg-watch/logs /opt/wg-watch/pids /etc/wireguard
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target
