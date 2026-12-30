@@ -623,6 +623,23 @@ if [[ $NGINX -eq 1 ]]; then
         rewrite ^ $scheme://$http_host/wg-watch/ redirect;
     }
 
+    location ~ ^/wg-watch/api/(sign|traffic|stream) {
+        rewrite ^/wg-watch/(.*)$ /$1 break;
+        proxy_pass http://127.0.0.1:6060;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Prefix /wg-watch;
+        proxy_set_header Connection "";
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 1h;
+        proxy_send_timeout 1h;
+        proxy_buffering off;
+        access_log off;
+    }
+
     location /wg-watch/ {
         proxy_pass http://127.0.0.1:6060/;
         proxy_http_version 1.1;
