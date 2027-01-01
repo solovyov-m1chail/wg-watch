@@ -10,11 +10,11 @@ Group=wg-watch
 WorkingDirectory=/opt/wg-watch/web
 EnvironmentFile=/opt/wg-watch/conf/wg-watch-web.env
 ExecStart=/opt/wg-watch/venv/bin/gunicorn \
+    --config /opt/wg-watch/web/gunicorn.conf.py \
     --bind ${HOST}:${PORT} \
-    --workers 1 \
-    --threads 4 \
+    --workers ${WEB_WORKERS} \
+    --threads ${WEB_THREADS} \
     --preload \
-    --pid /opt/wg-watch/pids/web.pid \
     --access-logfile /dev/null \
     --error-logfile - \
     --log-level warning \
