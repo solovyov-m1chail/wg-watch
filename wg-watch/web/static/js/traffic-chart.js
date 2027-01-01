@@ -73,7 +73,6 @@ const BIG_CHART_BREAK_MS    = 2 * 60 * 1000;
 const BIG_CHART_BREAK_PX    = 110;
 const BIG_CHART_PAD_MS      = 60 * 1000;
 const BIG_CHART_ACTIVE_BPS  = 512;
-const BIG_CHART_BIN_JUMP_PX = 5;
 let bigChartModel           = null;
 let bigChartScroll          = null;
 let bigChartInner           = null;
@@ -531,23 +530,24 @@ function buildBigAxis(samples, key, nowMs) {
 
   const series = [];
   let si = 0;
-  for (const seg of segs) {
+  for (let segId = 0; segId < segs.length; segId++) {
+    const seg = segs[segId];
     if (seg.type !== 'active') continue;
     while (si < samples.length && samples[si].t < seg.t0) si++;
     const pts = [];
     while (si < samples.length && samples[si].t <= seg.t1) { pts.push(samples[si]); si++; }
 
-    if (!pts.length || pts[0].t - seg.t0 > step) series.push({ t: seg.t0, v: 0 });
+    if (!pts.length || pts[0].t - seg.t0 > step) series.push({ t: seg.t0, v: 0, segId });
     for (let k = 0; k < pts.length; k++) {
       const p = pts[k];
-      series.push({ t: p.t, v: p[key] });
+      series.push({ t: p.t, v: p[key], segId });
       const next = pts[k + 1];
       if (next && next.t - p.t > gap) {
-        series.push({ t: p.t + step, v: 0 });
-        series.push({ t: next.t - step, v: 0 });
+        series.push({ t: p.t + step, v: 0, segId });
+        series.push({ t: next.t - step, v: 0, segId });
       }
     }
-    if (!pts.length || seg.t1 - pts[pts.length - 1].t > gap) series.push({ t: seg.t1, v: 0 });
+    if (!pts.length || seg.t1 - pts[pts.length - 1].t > gap) series.push({ t: seg.t1, v: 0, segId });
   }
 
   return { segs, series, step, minTime: segs[0].t0, maxTime: segs[segs.length - 1].t1 };
@@ -853,15 +853,8 @@ function createBigChartSkeleton() {
   });
 
   // ─── Прокрутка (Оптимизировано через RAF и Passive) ────────────────
-  let scrollRafPending = false;
-  bigChartScroll.addEventListener('scroll', () => {
-    if (scrollRafPending) return;
-    scrollRafPending = true;
-    requestAnimationFrame(() => {
-      scrollRafPending = false;
-      if (bigChartModel) drawBigChart();
-    });
-  }, { passive: true });
+  // SVG занимает полную ширину контента, поэтому обычная прокрутка
+  // меняет только viewport и не требует повторной сборки SVG-путей.
 
   bigChartScroll.addEventListener('wheel', (e) => {
     if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
@@ -877,29 +870,41 @@ function createBigChartSkeleton() {
 
 // ─── Усреднение точек по полосам ─────────────────────────────────────
 function binPoints(pts, binPx) {
+  // Min-Max downsampling: для каждого горизонтального бина сохраняем
+  // первую, минимальную, максимальную и последнюю точки. Это не даёт
+  // коротким пикам исчезать при прореживании длинной истории.
   if (!binPx || pts.length < 3) return pts;
+
   const out = [];
-  let idx = null, n = 0, sx = 0, sy = 0, minY = Infinity, maxY = -Infinity, first = null, last = null;
+  let bin = null;
+  let first = null;
+  let last = null;
+  let min = null;
+  let max = null;
 
   const flush = () => {
-    if (n === 0) return;
-    if (maxY - minY > BIG_CHART_BIN_JUMP_PX) {
-      out.push(first, last);
-    } else {
-      out.push([sx / n, sy / n]);
+    if (!first) return;
+    const candidates = [first, min, max, last]
+      .filter(Boolean)
+      .sort((a, b) => a[0] - b[0]);
+    let prev = null;
+    for (const point of candidates) {
+      if (point !== prev) out.push(point);
+      prev = point;
     }
   };
 
-  for (const p of pts) {
-    const b = Math.floor(p[0] / binPx);
-    if (b !== idx) {
+  for (const point of pts) {
+    const nextBin = Math.floor(point[0] / binPx);
+    if (nextBin !== bin) {
       flush();
-      idx = b; n = 0; sx = sy = 0; minY = Infinity; maxY = -Infinity; first = p;
+      bin = nextBin;
+      first = min = max = point;
+    } else {
+      if (point[1] < min[1]) min = point;
+      if (point[1] > max[1]) max = point;
     }
-    sx += p[0]; sy += p[1]; n++;
-    if (p[1] < minY) minY = p[1];
-    if (p[1] > maxY) maxY = p[1];
-    last = p;
+    last = point;
   }
   flush();
   return out;
@@ -1008,11 +1013,10 @@ function updateBigChart(force = false) {
   }
 
   const sx = new Float64Array(d.series.length);
-  let gi = 0;
   for (let i = 0; i < d.series.length; i++) {
-    const t = d.series[i].t;
-    while (gi < segs.length - 1 && t > segs[gi].t1) gi++;
-    const sg = segs[gi];
+    const sample = d.series[i];
+    const sg = segs[sample.segId];
+    const t = sample.t;
     const tt = Math.min(Math.max(t, sg.t0), sg.t1);
     const span = sg.t1 - sg.t0;
     sx[i] = span > 0 ? sg.x0 + ((tt - sg.t0) / span) * (sg.x1 - sg.x0) : sg.x0;
@@ -1088,89 +1092,31 @@ function drawBigChart() {
   if (!Number.isFinite(maxVal) || maxVal <= 0) maxVal = 1024;
   m.maxVal = maxVal;
 
-  // ─── Сборка сырых точек с сохранением метаданных сегмента ──────────
-  const pxPtsRaw = [];
+  // ─── Сборка точек по исходному ID активного сегмента ───────────────
+  // ID присваивается при построении ряда, поэтому точки на общей границе
+  // двух сегментов не могут случайно попасть в серую зону простоя.
+  const pxPts = [];
 
   for (let i = 0; i < sx.length; i++) {
-    const t = d.series[i].t;
-    const v = d.series[i].v;
+    const sample = d.series[i];
+    const t = sample.t;
+    const v = sample.v;
 
-    // Определяем индекс активного сегмента для этой точки.
-    let segIdx = -1;
-    for (let s = 0; s < segs.length; s++) {
-      if (segs[s].type === 'active' && t >= segs[s].t0 && t <= segs[s].t1) {
-        segIdx = s;
-        break;
-      }
+    const segId = sample.segId;
+    const seg = segs[segId];
+    if (!seg || seg.type !== 'active' || t < seg.t0 || t > seg.t1) {
+      continue;
     }
-
-    // Если точка вне активных зон (в простое) — пропускаем её для рисования линии.
-    if (segIdx === -1) continue;
 
     const py = bottom - bigChartYFrac(v, maxVal) * m.chartH;
     if (!Number.isFinite(sx[i]) || !Number.isFinite(py)) continue;
 
-    // Проверяем, является ли точка граничной (первая/последняя в своем сегменте).
-    // Это критично для защиты от обрезания при даунсемплинге.
-    let isBoundary = false;
-
-    // Начало сегмента?
-    if (i === 0) {
-      isBoundary = true;
-    } else {
-      // Смотрим на предыдущую точку.
-      let prevSegIdx = -1;
-      const prevT = d.series[i-1].t;
-      for (let s = 0; s < segs.length; s++) {
-        if (segs[s].type === 'active' && prevT >= segs[s].t0 && prevT <= segs[s].t1) {
-          prevSegIdx = s;
-          break;
-        }
-      }
-      if (prevSegIdx !== segIdx) isBoundary = true;
-    }
-
-    // Конец сегмента?
-    if (i === sx.length - 1) {
-      isBoundary = true;
-    } else {
-      // Смотрим на следующую точку.
-      let nextSegIdx = -1;
-      const nextT = d.series[i+1].t;
-      for (let s = 0; s < segs.length; s++) {
-        if (segs[s].type === 'active' && nextT >= segs[s].t0 && nextT <= segs[s].t1) {
-          nextSegIdx = s;
-          break;
-        }
-      }
-      if (nextSegIdx !== segIdx) isBoundary = true;
-    }
-
-    pxPtsRaw.push({
+    pxPts.push({
       x: sx[i],
       y: py,
-      t: t,
-      segId: segIdx,
-      forceKeep: isBoundary
+      t,
+      segId
     });
-  }
-
-  // ─── Принудительное прореживание (Downsampling) с защитой границ ───
-  let pxPts = [];
-
-  if (pxPtsRaw.length > MAX_POINTS_TO_DRAW) {
-    const step = Math.ceil(pxPtsRaw.length / MAX_POINTS_TO_DRAW);
-
-    for (let i = 0; i < pxPtsRaw.length; i++) {
-      const pt = pxPtsRaw[i];
-
-      // Оставляем точку, если она попадает в выборку ИЛИ это обязательная граница.
-      if (i % step === 0 || pt.forceKeep) {
-        pxPts.push(pt);
-      }
-    }
-  } else {
-    pxPts = pxPtsRaw;
   }
 
   const lineEl = document.getElementById('bigChartLine');
@@ -1207,8 +1153,14 @@ function drawBigChart() {
       // Извлекаем координаты для биннинга.
       const coords = group.map(p => [p.x, p.y]);
 
-      // Применяем усреднение только внутри сегмента.
-      const binnedCoords = binPoints(coords, BIG_CHART_SMOOTH_PX);
+      // Min-Max биннинг сохраняет локальные пики и провалы. Ширина бина
+      // подбирается так, чтобы итоговый путь оставался около MAX_POINTS_TO_DRAW.
+      const targetBins = Math.max(1, Math.floor(MAX_POINTS_TO_DRAW / 4));
+      const adaptiveBinPx = Math.max(
+        BIG_CHART_SMOOTH_PX,
+        contentW / targetBins
+      );
+      const binnedCoords = binPoints(coords, adaptiveBinPx);
 
       if (binnedCoords.length < 2) continue;
 
