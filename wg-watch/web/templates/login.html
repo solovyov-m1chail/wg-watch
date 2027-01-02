@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<!-- Файл: /opt/wg-watch/web/templates/login.html -->
+<!-- Шаблон страницы входа wg-watch: форма логина, переключатели темы и языка. -->
+<!-- Переменные от Flask: error (ключ ошибки), ban_seconds (секунд до конца бана), remember_days (срок «запомнить меня»). -->
+<html lang="ru" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<!-- CSP задаётся в nginx; инлайн-скриптов и стилей нет. -->
+<base href="/wg-watch/">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+
+<!-- Анти-FOUC: общий с дашбордом theme-init.js, грузится синхронно до CSS. -->
+<script src="js/theme-init.js"></script>
+
+<!-- Фавиконки и иконки приложения. -->
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<meta name="theme-color" content="#0b62d6">
+
+<title data-i18n="title">Wg-watch - login</title>
+
+<link rel="stylesheet" href="css/login.css">
+</head>
+<body>
+
+<div class="wrap">
+
+  <!-- Переключатели языка и темы. -->
+  <div class="toggles">
+    <div class="toggle-group" id="langToggle" role="group"
+         aria-label="Language" data-i18n-title="ariaLanguage">
+      <button type="button" data-lang="ru">RU</button>
+      <button type="button" data-lang="en">EN</button>
+    </div>
+    <div class="toggle-group" id="themeToggle" role="group"
+         aria-label="Theme" data-i18n-title="ariaTheme">
+      <button type="button" data-theme="light" data-i18n-title="themeLight" title="Light">
+        <svg class="icon"><use href="icons/sprite.svg#icon-sun"></use></svg>
+      </button>
+      <button type="button" data-theme="dark" data-i18n-title="themeDark" title="Dark">
+        <svg class="icon"><use href="icons/sprite.svg#icon-moon"></use></svg>
+      </button>
+      <button type="button" data-theme="auto" data-i18n-title="themeAuto" title="Auto">A</button>
+    </div>
+  </div>
+
+  <!-- Форма входа: novalidate отключает встроенные пузыри браузера, чтобы валидация была единой с дизайном (через JS и .field-error). -->
+  <form class="box" method="post" id="loginForm" novalidate>
+    <div class="brand">
+      <img class="logo" src="favicon.svg" alt="" width="34" height="34">
+      <h1> - watch</h1>
+    </div>
+    <p class="sub" data-i18n="sub">WireGuard Monitor &amp; Management</p>
+
+    <!-- Вложенный блок формы по макету -->
+    <div class="form-inner">
+      <h2 class="form-title" data-i18n="formTitle">Sign in</h2>
+
+      <!-- Сообщение об ошибке: сервер передаёт ключ ошибки и секунды бана; JS на клиенте переводит его через I18N_LOGIN. -->
+      <div class="err" role="alert"
+           data-i18n-error="{{ error }}"
+           data-ban-seconds="{{ ban_seconds }}"></div>
+
+      <!-- Поле логина: обёртка позволяет разместить текст ошибки под полем. -->
+      <div class="form-group">
+        <input id="user" name="user" placeholder="Username"
+               data-i18n-placeholder="usernamePlaceholder"
+               autocomplete="username" autocapitalize="off"
+               autocorrect="off" spellcheck="false" maxlength="256" autofocus required>
+        <!-- Сюда JS будет выводить ошибку (если поле пустое). -->
+        <span class="field-error" id="error-user"></span>
+      </div>
+
+      <!-- Поле пароля: аналогичная обёртка с контейнером для ошибки. -->
+      <div class="form-group">
+        <div class="pwd-wrap">
+          <input id="password" name="password" type="password" placeholder="Password"
+                 data-i18n-placeholder="passwordPlaceholder"
+                 autocomplete="current-password" maxlength="1024" required>
+
+          <!-- Кнопка показать/скрыть пароль: иконки берутся из общего sprite.svg.
+               CSS переключает видимость .icon-eye / .icon-eye-off по [aria-pressed]. -->
+          <button type="button" class="pwd-toggle" id="pwdToggle"
+                  aria-label="Show password" data-i18n-title="showPassword"
+                  aria-pressed="false">
+            <svg class="icon icon-eye"><use href="icons/sprite.svg#icon-eye"></use></svg>
+            <svg class="icon icon-eye-off"><use href="icons/sprite.svg#icon-eye-off"></use></svg>
+          </button>
+        </div>
+        <span class="field-error" id="error-password"></span>
+      </div>
+
+      <!-- Блок "Запомнить меня"  -->
+      <div class="form-group remember-row">
+        <label class="custom-checkbox">
+          <input type="checkbox" name="remember" value="1">
+          <span class="checkmark"></span>
+          <span class="label-text" data-i18n="rememberMe" data-days="{{ remember_days }}">Remember me for 7 days</span>
+        </label>
+      </div>
+
+      <button class="submit" type="submit" data-i18n="submit">Sign in</button>
+    </div>
+  </form>
+
+  <!-- Cлоган и подпись проекта -->
+  <footer class="footer">
+    <div class="footer-divider" aria-hidden="true"></div>
+    <p class="slogan" data-i18n="slogan">Control begins with understanding</p>
+    <p class="footer-meta">WG-Watch · Open Source Project</p>
+  </footer>
+
+</div>
+
+<script type="module" src="js/login.js"></script>
+</body>
+</html>
